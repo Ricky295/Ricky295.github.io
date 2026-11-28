@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Breaking Balls</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #080c10;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    font-family: 'Courier New', monospace;
+    cursor: crosshair;
+    user-select: none;
+  }
+  canvas { display: block; }
+
+  #ui {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 28px;
+    align-items: flex-start;
+    pointer-events: none;
+  }
+  .stat { text-align: center; }
+  .stat-value {
+    font-size: 30px;
+    font-weight: 700;
+    color: #c8f0ff;
+    letter-spacing: 2px;
+    line-height: 1;
+    transition: color 0.2s;
+  }
+  .stat-label {
+    font-size: 10px;
+    color: #4a7a9b;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    margin-top: 4px;
+  }
+
+  /* Timer bar */
+  #timer-wrap {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    height: 4px;
+    background: #0d1820;
+    pointer-events: none;
+  }
+  #timer-bar {
+    height: 100%;
+    background: #40c8f0;
+    width: 100%;
+    transform-origin: left;
+    transition: background 0.4s;
+  }
+
+  /* Overlay screens */
+  .screen {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    background: rgba(8,12,16,0.88);
+    backdrop-filter: blur(4px);
+    z-index: 10;
+  }
+  .screen.hidden { display: none; }
+  .screen h1 {
+    font-size: 42px;
+    font-weight: 700;
+    color: #c8f0ff;
+    letter-spacing: 4px;
+  }
+  .screen h2 {
+    font-size: 20px;
+    color: #4a7a9b;
+    letter-spacing: 2px;
+    font-weight: 400;
+  }
+  .screen p {
+    font-size: 13px;
+    color: #4a7a9b;
+    letter-spacing: 2px;
+    text-align: center;
+    line-height: 2;
+  }
+  .btn-row { display: flex; gap: 16px; margin-top: 8px; }
+  .btn {
+    padding: 12px 32px;
+    font-family: 'Courier New', monospace;
+    font-size: 13px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    border: 1px solid #2a5a7a;
+    background: transparent;
+    color: #c8f0ff;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .btn:hover { background: rgba(64,200,240,0.08); border-color: #40c8f0; }
+  .btn.primary { border-color: #40c8f0; color: #40c8f0; }
+  .btn.primary:hover { background: rgba(64,200,240,0.15); }
+
+  #final-score-val {
+    font-size: 64px;
+    font-weight: 700;
+    color: #40c8f0;
+    letter-spacing: 4px;
+    line-height: 1;
+  }
+  #final-best {
+    font-size: 13px;
+    color: #4a7a9b;
+    letter-spacing: 2px;
+  }
+
+
+
+  #hint {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    color: #1a3a4a;
+    letter-spacing: 2px;
+    pointer-events: none;
+  }
+
+  #duration-picker {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+  #duration-picker .dur-label {
+    font-size: 10px;
+    color: #4a7a9b;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+  }
+  #dur-input {
+    width: 72px;
+    padding: 8px 10px;
+    font-family: 'Courier New', monospace;
+    font-size: 15px;
+    letter-spacing: 2px;
+    background: transparent;
+    border: 1px solid #2a5a7a;
+    color: #40c8f0;
+    text-align: center;
+    outline: none;
+  }
+  #dur-input:focus { border-color: #40c8f0; }
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+
+<div id="ui">
+  <div class="stat">
+    <div class="stat-value" id="score-el">0</div>
+    <div class="stat-label">score</div>
+  </div>
+  <div class="stat">
+    <div class="stat-value" id="combo-el">×1</div>
+    <div class="stat-label">combo</div>
+  </div>
+  <div class="stat" id="timer-stat" style="display:none">
+    <div class="stat-value" id="timer-el">30</div>
+    <div class="stat-label">seconds</div>
+  </div>
+</div>
+
+<div id="timer-wrap" style="display:none"><div id="timer-bar"></div></div>
+<div id="hint">tap to shatter</div>
+
+<!-- Start screen -->
+<div class="screen" id="start-screen">
+  <h1>BREAKING BALLS</h1>
+  <p>Break balls. Build combos.<br>Don't let them fall.</p>
+  <div id="duration-picker">
+    <div class="dur-label">Duration</div>
+    <input id="dur-input" type="number" min="5" max="300" value="30" oninput="TIMED_DURATION = Math.max(5, parseInt(this.value) || 30)">
+    <div class="dur-label">sec</div>
+  </div>
+  <div class="btn-row">
+    <button class="btn primary" onclick="startGame()">Play</button>
+  </div>
+</div>
+
+<!-- Game over screen -->
+<div class="screen hidden" id="over-screen">
+  <h2>TIME'S UP</h2>
+  <div id="final-score-val">0</div>
+  <div id="final-best"></div>
+  <p id="final-breakdown"></p>
+  <div class="btn-row">
+    <button class="btn" onclick="goMenu()">Menu</button>
+    <button class="btn primary" onclick="startGame()">Again</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W = canvas.width = window.innerWidth;
+let H = canvas.height = window.innerHeight;
+window.addEventListener('resize', () => { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; });
+
+// ---- State ----
+let gameState = 'menu'; // menu | playing | over
+let TIMED_DURATION = 30;
+let timeLeft = TIMED_DURATION;
+let elapsedTime = 0;
+let lastTimestamp = null;
+let spawnSchedule = []; // sorted list of spawn times (seconds)
+let spawnIndex = 0;     // next index to spawn
+let score = 0;
+let combo = 1;
+let dropped = 0;
+let broken = 0;
+let bestScore = 0;
+let comboTimer = null;
+let maxComboReached = 1;
+let comboDropped = false; // true if combo was ever reset mid-game
+
+const scoreEl = document.getElementById('score-el');
+const comboEl = document.getElementById('combo-el');
+const timerEl = document.getElementById('timer-el');
+const timerBar = document.getElementById('timer-bar');
+const timerWrap = document.getElementById('timer-wrap');
+const timerStat = document.getElementById('timer-stat');
+const startScreen = document.getElementById('start-screen');
+const overScreen = document.getElementById('over-screen');
+
+// ---- Precompute spawn schedule ----
+// Spawns happen only in [0, duration-1]; biased toward the end using pow < 1
+function buildSchedule(duration) {
+  const window = duration - 1;
+  const count = duration * 3;
+  const times = [];
+  for (let i = 0; i < count; i++) {
+    times.push(window * Math.pow(Math.random(), 0.55));
+  }
+  times.sort((a, b) => a - b);
+  return times;
+}
+
+function updateUI() {
+  scoreEl.textContent = score;
+  comboEl.textContent = '×' + combo;
+  const c = combo >= 8 ? '#ffaa44' : combo >= 5 ? '#ffdd88' : combo >= 3 ? '#88ffcc' : '#c8f0ff';
+  comboEl.style.color = c;
+  timerEl.textContent = Math.ceil(Math.max(0, timeLeft));
+  const pct = timeLeft / TIMED_DURATION;
+  timerBar.style.width = (Math.max(0, pct) * 100) + '%';
+  timerBar.style.background = pct < 0.25 ? '#f05050' : pct < 0.5 ? '#f0b840' : '#40c8f0';
+  timerEl.style.color = pct < 0.25 ? '#f05050' : '#c8f0ff';
+}
+
+function startGame() {
+  startScreen.classList.add('hidden');
+  overScreen.classList.add('hidden');
+  score = 0; combo = 1; dropped = 0; broken = 0; maxComboReached = 1; comboDropped = false;
+  balls = []; shards = []; ripples = []; popups = [];
+  timeLeft = TIMED_DURATION;
+  elapsedTime = 0;
+  lastTimestamp = null;
+  spawnSchedule = buildSchedule(TIMED_DURATION);
+  spawnIndex = 0;
+  timerStat.style.display = '';
+  timerWrap.style.display = '';
+  gameState = 'playing';
+  updateUI();
+}
+
+function endGame() {
+  gameState = 'over';
+  const perfect = dropped === 0 && !comboDropped && balls.length === 0 && broken > 0;
+  if (score > bestScore) bestScore = score;
+  overScreen.classList.remove('hidden');
+  document.getElementById('over-screen').querySelector('h2').textContent = perfect ? '✦ PERFECT ✦' : "TIME'S UP";
+  document.getElementById('final-score-val').textContent = score;
+  document.getElementById('final-best').textContent = score > bestScore - 1 && broken > 0 ? '★ new best' : (bestScore > 0 ? 'best: ' + bestScore : '');
+  document.getElementById('final-breakdown').innerHTML = perfect
+    ? `${broken} broken  ·  no drops  ·  no misses`
+    : `${broken} broken  ·  ${dropped} dropped<br>max combo ×${maxComboReached}`;
+}
+
+function goMenu() {
+  overScreen.classList.add('hidden');
+  startScreen.classList.remove('hidden');
+  balls = []; shards = []; ripples = []; popups = [];
+  gameState = 'menu';
+  score = 0; combo = 1;
+  updateUI();
+}
+
+function breakBall(b, px, py) {
+  broken++;
+  shards.push(...b.shatter());
+  ripples.push(new Ripple(px, py));
+
+  const pts = combo; // points = current combo multiplier
+  score += pts;
+  combo = Math.min(combo + 1, 12);
+  if (combo > maxComboReached) maxComboReached = combo;
+
+  clearTimeout(comboTimer);
+  // combo only resets on drop or miss, not on timeout
+
+  const label = pts > 1 ? `+${pts} ×${combo - 1}` : '+1';
+  popups.push(new Popup(b.x, b.y - b.r, label, pts > 1 ? '#ffdd88' : '#c8f0ff'));
+  updateUI();
+}
+
+function dropBall(b) {
+  dropped++;
+  comboDropped = true;
+  if (combo > 1) {
+    popups.push(new Popup(b.x, H - 60, '✕ combo lost', '#f05050'));
+  }
+  combo = 1;
+  clearTimeout(comboTimer);
+  updateUI();
+}
+
+// ---- Shard ----
+class Shard {
+  constructor(x, y, angle, speed, size, hue) {
+    this.x = x; this.y = y;
+    this.vx = Math.cos(angle) * speed * (0.6 + Math.random() * 0.8);
+    this.vy = Math.sin(angle) * speed * (0.6 + Math.random() * 0.8) - Math.random() * 2;
+    this.rot = Math.random() * Math.PI * 2;
+    this.rotV = (Math.random() - 0.5) * 0.25;
+    this.size = size; this.alpha = 0.9 + Math.random() * 0.1;
+    this.hue = hue; this.pts = this.makeShape(); this.dead = false;
+  }
+  makeShape() {
+    const n = 3 + Math.floor(Math.random() * 3), pts = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
+      const r = this.size * (0.4 + Math.random() * 0.7);
+      pts.push([Math.cos(a) * r, Math.sin(a) * r]);
+    }
+    return pts;
+  }
+  update() {
+    this.vy += 0.18; this.vx *= 0.985;
+    this.x += this.vx; this.y += this.vy;
+    this.rot += this.rotV; this.alpha -= 0.013;
+    if (this.alpha <= 0 || this.y > H + 100) this.dead = true;
+  }
+  draw() {
+    if (this.dead) return;
+    ctx.save();
+    ctx.translate(this.x, this.y); ctx.rotate(this.rot);
+    ctx.globalAlpha = Math.max(0, this.alpha);
+    ctx.beginPath();
+    ctx.moveTo(this.pts[0][0], this.pts[0][1]);
+    for (let i = 1; i < this.pts.length; i++) ctx.lineTo(this.pts[i][0], this.pts[i][1]);
+    ctx.closePath();
+    const fill = ctx.createLinearGradient(-this.size, -this.size, this.size, this.size);
+    fill.addColorStop(0, `hsla(${this.hue},80%,92%,0.75)`);
+    fill.addColorStop(0.5, `hsla(${this.hue},60%,70%,0.4)`);
+    fill.addColorStop(1, `hsla(${this.hue},90%,95%,0.65)`);
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.strokeStyle = `hsla(${this.hue},90%,95%,0.9)`; ctx.lineWidth = 0.5; ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// ---- Ripple ----
+class Ripple {
+  constructor(x, y) { this.x = x; this.y = y; this.r = 0; this.alpha = 0.8; this.dead = false; }
+  update() { this.r += 6; this.alpha -= 0.045; if (this.alpha <= 0) this.dead = true; }
+  draw() {
+    ctx.save(); ctx.globalAlpha = this.alpha;
+    ctx.strokeStyle = '#a0e8ff'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// ---- Popup ----
+class Popup {
+  constructor(x, y, text, color = '#c8f0ff') {
+    this.x = x; this.y = y; this.text = text; this.color = color;
+    this.alpha = 1; this.dead = false; this.vy = -1.6;
+  }
+  update() { this.y += this.vy; this.alpha -= 0.018; if (this.alpha <= 0) this.dead = true; }
+  draw() {
+    ctx.save(); ctx.globalAlpha = this.alpha;
+    ctx.fillStyle = this.color; ctx.font = 'bold 17px Courier New';
+    ctx.textAlign = 'center'; ctx.fillText(this.text, this.x, this.y);
+    ctx.restore();
+  }
+}
+
+// ---- Ball ----
+class Ball {
+  constructor() {
+    this.r = 28 + Math.random() * 32;
+    this.x = this.r + Math.random() * (W - this.r * 2);
+    this.y = -this.r * 2;
+    this.vx = (Math.random() - 0.5) * 1.8;
+    this.vy = 1 + Math.random() * 1.5;
+    this.hue = 185 + Math.random() * 60;
+    this.dead = false; this.dropped = false;
+    this.crackAlpha = 0;
+    this.cracks = this.genCracks();
+    this.phase = Math.random() * Math.PI * 2;
+  }
+  genCracks() {
+    const lines = [], n = 4 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, len = 0.3 + Math.random() * 0.65, mid = 0.4 + Math.random() * 0.2;
+      lines.push({ a, len, mid });
+    }
+    return lines;
+  }
+  update() {
+    this.vx *= 0.998; this.vy += 0.04;
+    this.x += this.vx; this.y += this.vy;
+    this.phase += 0.03;
+    if (this.x - this.r < 0) { this.x = this.r; this.vx = Math.abs(this.vx); }
+    if (this.x + this.r > W) { this.x = W - this.r; this.vx = -Math.abs(this.vx); }
+    if (this.y - this.r > H + 10 && !this.dropped) {
+      this.dropped = true;
+      this.dead = true;
+      if (gameState === 'playing') dropBall(this);
+    }
+  }
+  draw() {
+    if (this.dead) return;
+    ctx.save(); ctx.translate(this.x, this.y);
+    // glow
+    const glow = ctx.createRadialGradient(0,0,this.r*0.1,0,0,this.r*1.5);
+    glow.addColorStop(0, `hsla(${this.hue},90%,80%,0.07)`);
+    glow.addColorStop(1, `hsla(${this.hue},90%,60%,0)`);
+    ctx.beginPath(); ctx.arc(0,0,this.r*1.5,0,Math.PI*2); ctx.fillStyle=glow; ctx.fill();
+    // sphere
+    const grad = ctx.createRadialGradient(-this.r*0.3,-this.r*0.35,this.r*0.05,0,0,this.r);
+    grad.addColorStop(0,`hsla(${this.hue},60%,97%,0.95)`);
+    grad.addColorStop(0.3,`hsla(${this.hue},70%,80%,0.55)`);
+    grad.addColorStop(0.75,`hsla(${this.hue},85%,55%,0.3)`);
+    grad.addColorStop(1,`hsla(${this.hue},90%,40%,0.15)`);
+    ctx.beginPath(); ctx.arc(0,0,this.r,0,Math.PI*2); ctx.fillStyle=grad; ctx.fill();
+    ctx.strokeStyle=`hsla(${this.hue},80%,85%,0.4)`; ctx.lineWidth=1; ctx.stroke();
+    // highlights
+    ctx.beginPath(); ctx.ellipse(-this.r*0.28,-this.r*0.32,this.r*0.22,this.r*0.12,-0.5,0,Math.PI*2);
+    ctx.fillStyle='rgba(255,255,255,0.75)'; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(this.r*0.25,-this.r*0.1,this.r*0.06,this.r*0.04,0.3,0,Math.PI*2);
+    ctx.fillStyle='rgba(255,255,255,0.4)'; ctx.fill();
+    // cracks on hover
+    if (this.crackAlpha > 0) {
+      ctx.globalAlpha = this.crackAlpha;
+      ctx.strokeStyle=`hsla(${this.hue},60%,90%,0.9)`; ctx.lineWidth=0.6;
+      for (const c of this.cracks) {
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(c.a+Math.PI)*this.r*c.len*0.4, Math.sin(c.a+Math.PI)*this.r*c.len*0.4);
+        const cx=Math.cos(c.a)*this.r*c.mid, cy=Math.sin(c.a)*this.r*c.mid;
+        ctx.lineTo(cx,cy); ctx.lineTo(Math.cos(c.a)*this.r*c.len, Math.sin(c.a)*this.r*c.len);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+  }
+  contains(px,py) { const dx=px-this.x,dy=py-this.y; return dx*dx+dy*dy<=this.r*this.r; }
+  shatter() {
+    const shards=[],count=10+Math.floor(Math.random()*10);
+    for(let i=0;i<count;i++){
+      const angle=(i/count)*Math.PI*2+(Math.random()-0.5)*0.5;
+      const speed=(2+Math.random()*5)*(this.r/40);
+      shards.push(new Shard(this.x,this.y,angle,speed,this.r*(0.15+Math.random()*0.3),this.hue));
+    }
+    return shards;
+  }
+}
+
+let balls=[], shards=[], ripples=[], popups=[];
+
+// mouse / touch
+canvas.addEventListener('mousemove', e => {
+  if (gameState !== 'playing') return;
+  const mx=e.clientX, my=e.clientY;
+  for (const b of balls) {
+    const dx=mx-b.x, dy=my-b.y, dist=Math.sqrt(dx*dx+dy*dy);
+    b.crackAlpha = Math.max(0, 1 - dist/(b.r*1.6));
+  }
+});
+canvas.addEventListener('touchmove', e => { e.preventDefault(); }, { passive: false });
+
+function handleTap(px,py) {
+  if (gameState !== 'playing') return;
+  let hit=false;
+  for(let i=balls.length-1;i>=0;i--){
+    if(balls[i].contains(px,py)){
+      const b=balls[i];
+      balls.splice(i,1);
+      breakBall(b,px,py);
+      hit=true; break;
+    }
+  }
+  if (!hit) {
+    comboDropped = true;
+    combo = 1;
+    clearTimeout(comboTimer);
+    updateUI();
+  }
+}
+
+canvas.addEventListener('click', e => handleTap(e.clientX,e.clientY));
+canvas.addEventListener('touchstart', e => { e.preventDefault(); handleTap(e.touches[0].clientX,e.touches[0].clientY); },{ passive:false });
+
+// stars
+const stars=Array.from({length:80},()=>({ x:Math.random()*2000,y:Math.random()*2000,r:Math.random()*1.2,a:0.1+Math.random()*0.4 }));
+
+function drawBg() {
+  ctx.fillStyle='#080c10'; ctx.fillRect(0,0,W,H);
+  for(const s of stars){
+    ctx.globalAlpha=s.a; ctx.fillStyle='#a0d8ef';
+    ctx.beginPath(); ctx.arc(s.x%W,s.y%H,s.r,0,Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha=1;
+}
+
+// draw combo bar behind UI
+function drawComboBar() {
+  if (combo <= 1) return;
+  const barW = Math.min(240, W * 0.4);
+  const x = W/2 - barW/2;
+  const y = 76;
+  const fill = (combo-1)/11;
+  ctx.save();
+  ctx.globalAlpha = 0.25;
+  ctx.fillStyle = '#1a3040';
+  ctx.fillRect(x, y, barW, 3);
+  ctx.globalAlpha = 0.7;
+  const col = combo >= 8 ? '#ffaa44' : combo >= 5 ? '#ffdd88' : '#40c8f0';
+  ctx.fillStyle = col;
+  ctx.fillRect(x, y, barW * fill, 3);
+  ctx.restore();
+}
+
+function loop(timestamp) {
+  // Delta time in seconds
+  if (lastTimestamp === null) lastTimestamp = timestamp;
+  const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.1); // cap at 100ms
+  lastTimestamp = timestamp;
+
+  drawBg();
+  shards = shards.filter(s=>!s.dead); for(const s of shards){s.update();s.draw();}
+  ripples = ripples.filter(r=>!r.dead); for(const r of ripples){r.update();r.draw();}
+
+  if (gameState === 'playing') {
+    elapsedTime += dt;
+    timeLeft = Math.max(0, TIMED_DURATION - elapsedTime);
+    updateUI();
+
+    // Consume scheduled spawns
+    while (spawnIndex < spawnSchedule.length && spawnSchedule[spawnIndex] <= elapsedTime) {
+      balls.push(new Ball());
+      spawnIndex++;
+    }
+
+    if (timeLeft <= 0) {
+      endGame();
+    } else {
+      balls = balls.filter(b=>!b.dead);
+      for(const b of balls){b.update();b.draw();}
+
+      // Floor danger line in last 10s
+      if (timeLeft < 10) {
+        const alpha = 0.08 + 0.06*Math.sin(Date.now()/200);
+        ctx.save(); ctx.globalAlpha=alpha;
+        ctx.strokeStyle='#f05050'; ctx.lineWidth=2;
+        ctx.setLineDash([12,8]);
+        ctx.beginPath(); ctx.moveTo(0,H-2); ctx.lineTo(W,H-2); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+    }
+  }
+
+  popups = popups.filter(p=>!p.dead); for(const p of popups){p.update();p.draw();}
+  drawComboBar();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
