@@ -172,7 +172,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
           <div>
             <h2 class="text-base font-semibold text-slate-900">Search Regional Weather</h2>
-            <p class="text-xs text-slate-500">Query readings from stations within your specified radius and time window.</p>
+            <p class="text-xs text-slate-500">Query nearby readings, or open a direct link with <code>?lat=45.55&amp;lon=9.08</code> or <code>?station=UUID</code>.</p>
           </div>
           <button onclick="useCurrentLocation('search')" class="inline-flex items-center justify-center space-x-2 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-xl transition">
             <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -590,8 +590,46 @@
       initializeTheme();
       renderSavedStations();
       checkApiHealth();
-      handleSearchWeather(); // Run initial search on load
+      initializeFromUrl();
     });
+
+    function initializeFromUrl() {
+      const params = new URLSearchParams(window.location.search);
+      const latParam = params.get('lat');
+      const lonParam = params.get('lon');
+      const locationParam = params.get('location'); // Supports location=lat,lon as a shortcut.
+      let lat = latParam, lon = lonParam;
+      if ((!lat || !lon) && locationParam) {
+        const pair = locationParam.split(/[;,\s]+/).map(v => v.trim());
+        if (pair.length === 2) [lat, lon] = pair;
+      }
+      const validLat = lat !== null && lat !== '' && Number.isFinite(Number(lat)) && Number(lat) >= -90 && Number(lat) <= 90;
+      const validLon = lon !== null && lon !== '' && Number.isFinite(Number(lon)) && Number(lon) >= -180 && Number(lon) <= 180;
+      if (validLat && validLon) {
+        document.getElementById('search-lat').value = Number(lat);
+        document.getElementById('search-lon').value = Number(lon);
+      }
+
+      const distance = params.get('distance') || params.get('radius');
+      if (distance !== null && distance !== '' && Number.isFinite(Number(distance)) && Number(distance) >= 0) {
+        document.getElementById('search-dist').value = Number(distance);
+      }
+      const rollback = params.get('rollback') || params.get('hours');
+      if (rollback !== null && rollback !== '' && Number.isFinite(Number(rollback)) && Number(rollback) >= 0) {
+        document.getElementById('search-rollback').value = Number(rollback).toFixed(2);
+      }
+      const sort = params.get('sort');
+      if (sort === 'recent' || sort === 'nearest') document.getElementById('search-sort').value = sort;
+
+      const station = params.get('station') || params.get('uuid');
+      if (station && station.trim()) {
+        switchTab('stations');
+        loadStationHistory(station.trim(), validLat ? Number(lat) : null, validLon ? Number(lon) : null);
+        if (validLat && validLon) handleSearchWeather();
+      } else {
+        handleSearchWeather();
+      }
+    }
 
     // =========================================================================
     // API COMMUNICATION LAYER (Handles Google Apps Script CORS & Redirects)
@@ -867,7 +905,9 @@
       document.getElementById('station-detail-content').classList.remove('hidden');
 
       document.getElementById('detail-uuid').textContent = uuid;
-      document.getElementById('detail-coords').textContent = `Coordinates: ${lat}, ${lon}`;
+      document.getElementById('detail-coords').textContent = lat !== null && lat !== undefined && lon !== null && lon !== undefined && Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))
+        ? `Coordinates: ${lat}, ${lon}`
+        : 'Coordinates not provided';
       document.getElementById('detail-count').textContent = 'Loading...';
 
       try {
