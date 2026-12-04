@@ -172,7 +172,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
           <div>
             <h2 class="text-base font-semibold text-slate-900">Search Regional Weather</h2>
-            <p class="text-xs text-slate-500">Query nearby readings, or open a direct link with <code>?lat=45.55&amp;lon=9.08</code> or <code>?station=UUID</code>.</p>
+            <p class="text-xs text-slate-500">Open a location directly with <code>?location=45.55,9.08</code> or a station with <code>?station=UUID</code>.</p>
           </div>
           <button onclick="useCurrentLocation('search')" class="inline-flex items-center justify-center space-x-2 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-xl transition">
             <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -186,11 +186,11 @@
         <form onsubmit="handleSearchWeather(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <div>
             <label class="block text-xs font-medium text-slate-600 mb-1">Latitude</label>
-            <input type="number" step="any" id="search-lat" required value="45.5532" class="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            <input type="number" step="any" id="search-lat" required placeholder="e.g. 45.5532" class="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
           </div>
           <div>
             <label class="block text-xs font-medium text-slate-600 mb-1">Longitude</label>
-            <input type="number" step="any" id="search-lon" required value="9.0766" class="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            <input type="number" step="any" id="search-lon" required placeholder="e.g. 9.0766" class="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
           </div>
           <div>
             <label class="block text-xs font-medium text-slate-600 mb-1">Max Distance (km)</label>
@@ -593,42 +593,39 @@
       initializeFromUrl();
     });
 
+    function updateUrlParameter(name, value) {
+      const url = new URL(window.location.href);
+      url.search = '';
+      if (value !== null && value !== undefined && value !== '') url.searchParams.set(name, value);
+      window.history.replaceState({}, '', url.toString());
+    }
+
     function initializeFromUrl() {
       const params = new URLSearchParams(window.location.search);
-      const latParam = params.get('lat');
-      const lonParam = params.get('lon');
-      const locationParam = params.get('location'); // Supports location=lat,lon as a shortcut.
-      let lat = latParam, lon = lonParam;
-      if ((!lat || !lon) && locationParam) {
-        const pair = locationParam.split(/[;,\s]+/).map(v => v.trim());
-        if (pair.length === 2) [lat, lon] = pair;
-      }
-      const validLat = lat !== null && lat !== '' && Number.isFinite(Number(lat)) && Number(lat) >= -90 && Number(lat) <= 90;
-      const validLon = lon !== null && lon !== '' && Number.isFinite(Number(lon)) && Number(lon) >= -180 && Number(lon) <= 180;
-      if (validLat && validLon) {
-        document.getElementById('search-lat').value = Number(lat);
-        document.getElementById('search-lon').value = Number(lon);
-      }
-
-      const distance = params.get('distance') || params.get('radius');
-      if (distance !== null && distance !== '' && Number.isFinite(Number(distance)) && Number(distance) >= 0) {
-        document.getElementById('search-dist').value = Number(distance);
-      }
-      const rollback = params.get('rollback') || params.get('hours');
-      if (rollback !== null && rollback !== '' && Number.isFinite(Number(rollback)) && Number(rollback) >= 0) {
-        document.getElementById('search-rollback').value = Number(rollback).toFixed(2);
-      }
-      const sort = params.get('sort');
-      if (sort === 'recent' || sort === 'nearest') document.getElementById('search-sort').value = sort;
-
-      const station = params.get('station') || params.get('uuid');
+      const station = params.get('station');
       if (station && station.trim()) {
         switchTab('stations');
-        loadStationHistory(station.trim(), validLat ? Number(lat) : null, validLon ? Number(lon) : null);
-        if (validLat && validLon) handleSearchWeather();
-      } else {
-        handleSearchWeather();
+        loadStationHistory(station.trim(), null, null);
+        return;
       }
+
+      const location = params.get('location');
+      if (location) {
+        const pair = location.split(/[;,\s]+/).map(value => value.trim());
+        if (pair.length === 2) {
+          const lat = Number(pair[0]);
+          const lon = Number(pair[1]);
+          if (Number.isFinite(lat) && lat >= -90 && lat <= 90 && Number.isFinite(lon) && lon >= -180 && lon <= 180) {
+            document.getElementById('search-lat').value = lat;
+            document.getElementById('search-lon').value = lon;
+          } else {
+            showToast('Invalid location link. Latitude must be -90 to 90 and longitude -180 to 180.', 'error');
+          }
+        } else {
+          showToast('Location link format should be ?location=latitude,longitude.', 'error');
+        }
+      }
+      handleSearchWeather();
     }
 
     // =========================================================================
@@ -773,6 +770,10 @@
       const max_distance = document.getElementById('search-dist').value;
       const max_time_rollback = document.getElementById('search-rollback').value;
       const sort = document.getElementById('search-sort').value;
+      const numericLat = Number(lat), numericLon = Number(lon);
+      if (Number.isFinite(numericLat) && Number.isFinite(numericLon)) {
+        updateUrlParameter('location', `${numericLat},${numericLon}`);
+      }
 
       btn.disabled = true;
       btn.innerHTML = `<svg class="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>`;
@@ -860,6 +861,7 @@
     }
 
     function inspectStationFromSearch(uuid, lat, lon) {
+      updateUrlParameter('station', uuid);
       switchTab('stations');
       loadStationHistory(uuid, lat, lon);
     }
@@ -901,6 +903,7 @@
     }
 
     async function loadStationHistory(uuid, lat, lon) {
+      updateUrlParameter('station', uuid);
       document.getElementById('station-detail-empty').classList.add('hidden');
       document.getElementById('station-detail-content').classList.remove('hidden');
 
