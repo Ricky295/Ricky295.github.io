@@ -510,6 +510,55 @@
          */
         let allTimezonesCache = null;
 
+        function isValidTimeZone(timeZone) {
+            if (typeof timeZone !== 'string' || !timeZone) return false;
+            try {
+                new Intl.DateTimeFormat('en-US', { timeZone });
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+
+        // Returns minutes east of UTC (for example, UTC+05:30 is 330).
+        function getTimezoneOffsetMinutes(date, timeZone) {
+            const parts = new Intl.DateTimeFormat('en-US', {
+                timeZone,
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hourCycle: 'h23'
+            }).formatToParts(date);
+            const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+            const asUtc = Date.UTC(
+                Number(values.year), Number(values.month) - 1, Number(values.day),
+                Number(values.hour), Number(values.minute), Number(values.second)
+            );
+            return Math.round((asUtc - date.getTime()) / 60000);
+        }
+
+        function formatUtcOffset(offsetMinutes) {
+            const sign = offsetMinutes >= 0 ? '+' : '-';
+            const absMinutes = Math.abs(offsetMinutes);
+            const hours = String(Math.floor(absMinutes / 60)).padStart(2, '0');
+            const minutes = String(absMinutes % 60).padStart(2, '0');
+            return `UTC${sign}${hours}:${minutes}`;
+        }
+
+        function getShortTzName(date, timeZone) {
+            try {
+                return new Intl.DateTimeFormat('en-US', {
+                    timeZone,
+                    timeZoneName: 'short'
+                }).formatToParts(date).find(part => part.type === 'timeZoneName')?.value || '';
+            } catch (e) {
+                return '';
+            }
+        }
+
         function populateTimezones(filterText = '') {
             if (!allTimezonesCache) {
                 if (typeof Intl.supportedValuesOf === 'function') {
