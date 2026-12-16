@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dummy File Maker</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0c1220; --panel:#141d2e; --panel2:#1b2740; --text:#eef4ff; --muted:#9eacc7; --accent:#72a7ff; --accent2:#9a7bff; --line:#2b3b5b; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; font-family: Inter, ui-sans-serif, system-ui, sans-serif; color:var(--text); background: radial-gradient(circle at 20% 0%, #20345f 0, transparent 38%), var(--bg); }
+    main { width:min(960px, calc(100% - 32px)); margin:48px auto; }
+    .hero { margin-bottom:24px; }
+    .eyebrow { color:var(--accent); letter-spacing:.12em; text-transform:uppercase; font-size:.76rem; font-weight:800; }
+    h1 { font-size:clamp(2rem, 5vw, 3.8rem); line-height:1; margin:10px 0 14px; letter-spacing:-.05em; }
+    .sub { max-width:650px; color:var(--muted); font-size:1.05rem; line-height:1.6; }
+    .grid { display:grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .75fr); gap:18px; }
+    .card { background:linear-gradient(150deg, rgba(27,39,64,.96), rgba(17,26,44,.96)); border:1px solid var(--line); border-radius:20px; padding:24px; box-shadow:0 20px 60px rgba(0,0,0,.2); }
+    .card h2 { margin:0 0 18px; font-size:1.1rem; }
+    .fields { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    label { display:block; color:var(--muted); font-size:.86rem; font-weight:700; }
+    input, select { width:100%; margin-top:8px; border:1px solid var(--line); border-radius:10px; background:#0e1728; color:var(--text); padding:12px; font:inherit; outline:none; }
+    input:focus, select:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(114,167,255,.15); }
+    .wide { grid-column:1 / -1; }
+    .check { display:flex; align-items:center; gap:10px; margin-top:18px; color:var(--text); }
+    .check input { width:auto; margin:0; accent-color:var(--accent); }
+    button { border:0; border-radius:11px; padding:12px 16px; color:#07101e; background:linear-gradient(135deg, var(--accent), #9bc4ff); font:inherit; font-weight:800; cursor:pointer; }
+    button:hover { filter:brightness(1.08); transform:translateY(-1px); }
+    button.secondary { color:var(--text); background:var(--panel2); border:1px solid var(--line); }
+    .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:22px; }
+    .summary { display:grid; gap:12px; }
+    .stat { padding:15px; border-radius:13px; background:rgba(10,17,31,.45); border:1px solid rgba(43,59,91,.7); }
+    .stat strong { display:block; font-size:1.25rem; margin-top:4px; overflow-wrap:anywhere; }
+    .stat span { color:var(--muted); font-size:.82rem; }
+    .preview { margin-top:18px; max-height:220px; overflow:auto; font-family:ui-monospace, SFMono-Regular, monospace; font-size:.82rem; color:#c9d7f1; }
+    .preview div { padding:8px 0; border-bottom:1px solid rgba(43,59,91,.5); }
+    .note { color:var(--muted); font-size:.85rem; line-height:1.5; margin:18px 0 0; }
+    .status { min-height:1.4em; margin-top:14px; color:#9ee6bd; font-size:.9rem; }
+    @media (max-width:700px) { main { margin:28px auto; } .grid, .fields { grid-template-columns:1fr; } .wide { grid-column:auto; } }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="hero">
+      <div class="eyebrow">Local browser tool</div>
+      <h1>Dummy File Maker</h1>
+      <div class="sub">Create test files instantly. Everything happens in your browser; nothing is uploaded anywhere.</div>
+    </section>
+
+    <div class="grid">
+      <section class="card">
+        <h2>File settings</h2>
+        <div class="fields">
+          <label>Number of files
+            <input id="count" type="number" min="1" max="1000" value="5">
+          </label>
+          <label>Size per file
+            <input id="size" type="text" value="10K" placeholder="100, 10K, 5M, 1G">
+          </label>
+          <label>Filename prefix
+            <input id="prefix" type="text" value="dummy">
+          </label>
+          <label>Extension
+            <input id="extension" type="text" value="txt" placeholder="txt, bin, json">
+          </label>
+        </div>
+        <label class="check"><input id="random" type="checkbox"> Use random bytes instead of readable filler</label>
+        <div class="actions">
+          <button id="downloadAll">Download files</button>
+          <button id="refresh" class="secondary">Refresh preview</button>
+        </div>
+        <div id="status" class="status" role="status"></div>
+        <p class="note">Tip: use <b>1M</b> for a one-megabyte file. Downloads are generated only when you click the button.</p>
+      </section>
+
+      <aside class="card">
+        <h2>Preview</h2>
+        <div class="summary">
+          <div class="stat"><span>Total output</span><strong id="total">50 KB</strong></div>
+          <div class="stat"><span>Pattern</span><strong id="pattern">dummy_0001.txt</strong></div>
+        </div>
+        <div id="preview" class="preview"></div>
+      </aside>
+    </div>
+  </main>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const fields = ['count', 'size', 'prefix', 'extension', 'random'];
+
+    function parseSize(value) {
+      const match = String(value).trim().toUpperCase().match(/^(\d+(?:\.\d+)?)\s*(B|K|M|G)?$/);
+      if (!match) throw new Error('Size must look like 100, 10K, 5M, or 1G.');
+      return Math.floor(Number(match[1]) * ({ B:1, K:1024, M:1024**2, G:1024**3 }[match[2] || 'B']));
+    }
+    function formatBytes(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      const units = ['KB','MB','GB']; let n = bytes / 1024, i = 0;
+      while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+      return `${n.toFixed(n >= 10 ? 0 : 1)} ${units[i]}`;
+    }
+    function settings() {
+      const count = Math.max(1, Math.min(1000, Number($('count').value) || 1));
+      const bytes = parseSize($('size').value);
+      const prefix = $('prefix').value.trim() || 'dummy';
+      const extension = $('extension').value.trim().replace(/^\./, '') || 'bin';
+      if (!/^[a-zA-Z0-9_-]+$/.test(prefix)) throw new Error('Prefix may contain only letters, numbers, underscores, and hyphens.');
+      if (!/^[a-zA-Z0-9_-]+$/.test(extension)) throw new Error('Extension may contain only letters, numbers, underscores, and hyphens.');
+      return { count, bytes, prefix, extension, random: $('random').checked };
+    }
+    function update() {
+      try {
+        const s = settings();
+        $('total').textContent = formatBytes(s.count * s.bytes);
+        $('pattern').textContent = `${s.prefix}_0001.${s.extension}`;
+        $('preview').innerHTML = Array.from({length: Math.min(s.count, 8)}, (_, i) => `<div>${s.prefix}_${String(i + 1).padStart(4, '0')}.${s.extension} <span style="color:#8090ad">· ${formatBytes(s.bytes)}</span></div>`).join('') + (s.count > 8 ? `<div>… and ${s.count - 8} more</div>` : '');
+        $('status').textContent = '';
+      } catch (error) { $('status').textContent = error.message; $('status').style.color = '#ffab9e'; }
+    }
+    function makeBlob(bytes, random) {
+      if (random) {
+        const data = new Uint8Array(bytes);
+        crypto.getRandomValues(data.subarray(0, Math.min(bytes, 65536)));
+        // Repeat random chunks for large files without allocating huge arrays.
+        const chunks = []; for (let offset = 0; offset < bytes; offset += 65536) chunks.push(data.slice(0, Math.min(65536, bytes - offset)));
+        return new Blob(chunks, {type:'application/octet-stream'});
+      }
+      const filler = 'Dummy file generated for testing.\n';
+      let text = ''; while (text.length < bytes) text += filler;
+      return new Blob([text.slice(0, bytes)], {type:'text/plain'});
+    }
+    function download(blob, filename) {
+      const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = filename;
+      document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }
+    $('downloadAll').addEventListener('click', () => {
+      try {
+        const s = settings();
+        for (let i = 1; i <= s.count; i++) download(makeBlob(s.bytes, s.random), `${s.prefix}_${String(i).padStart(4, '0')}.${s.extension}`);
+        $('status').style.color = '#9ee6bd'; $('status').textContent = `Started ${s.count} download${s.count === 1 ? '' : 's'}.`;
+      } catch (error) { $('status').style.color = '#ffab9e'; $('status').textContent = error.message; }
+    });
+    $('refresh').addEventListener('click', update);
+    fields.forEach(id => $(id).addEventListener('input', update));
+    update();
+  </script>
+</body>
+</html>
