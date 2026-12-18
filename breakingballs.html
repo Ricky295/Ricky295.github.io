@@ -185,6 +185,7 @@
 <div id="timer-wrap" style="display:none"><div id="timer-bar"></div></div>
 <div id="hint">tap to shatter</div>
 
+
 <!-- Start screen -->
 <div class="screen" id="start-screen">
   <h1>BREAKING BALLS</h1>
@@ -194,8 +195,12 @@
     <input id="dur-input" type="number" min="5" max="300" value="30" oninput="TIMED_DURATION = Math.max(5, parseInt(this.value) || 30)">
     <div class="dur-label">sec</div>
   </div>
+  <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:11px;letter-spacing:3px;color:#4a7a9b;text-transform:uppercase;">
+    <input type="checkbox" id="auto-check" onchange="autoplay=this.checked" style="accent-color:#40c8f0;width:14px;height:14px;">
+    Autoplay
+  </label>
   <div class="btn-row">
-    <button class="btn primary" onclick="startGame()">Play</button>
+    <button class="btn primary" onclick="sfxClick();startGame()">Play</button>
   </div>
 </div>
 
@@ -206,8 +211,8 @@
   <div id="final-best"></div>
   <p id="final-breakdown"></p>
   <div class="btn-row">
-    <button class="btn" onclick="goMenu()">Menu</button>
-    <button class="btn primary" onclick="startGame()">Again</button>
+    <button class="btn" onclick="sfxClick();goMenu()">Menu</button>
+    <button class="btn primary" onclick="sfxClick();startGame()">Again</button>
   </div>
 </div>
 
@@ -230,10 +235,12 @@ let score = 0;
 let combo = 1;
 let dropped = 0;
 let broken = 0;
-let bestScore = 0;
+
 let comboTimer = null;
 let maxComboReached = 1;
 let comboDropped = false; // true if combo was ever reset mid-game
+let autoplay = false;
+const bestScores = {}; // keyed by duration in seconds
 
 const scoreEl = document.getElementById('score-el');
 const comboEl = document.getElementById('combo-el');
@@ -243,6 +250,123 @@ const timerWrap = document.getElementById('timer-wrap');
 const timerStat = document.getElementById('timer-stat');
 const startScreen = document.getElementById('start-screen');
 const overScreen = document.getElementById('over-screen');
+
+// ---- Sound engine (synthesized, no external files) ----
+let actx = null;
+function getActx() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+
+function sfxShatter(pitch = 1) {
+  const ctx2 = getActx();
+  const now = ctx2.currentTime;
+  // Noise burst for the "crack"
+  const bufferSize = ctx2.sampleRate * 0.15;
+  const buffer = ctx2.createBuffer(1, bufferSize, ctx2.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 2.5);
+  }
+  const noise = ctx2.createBufferSource();
+  noise.buffer = buffer;
+  const noiseFilter = ctx2.createBiquadFilter();
+  noiseFilter.type = 'bandpass';
+  noiseFilter.frequency.value = 2200 * pitch;
+  noiseFilter.Q.value = 0.8;
+  const noiseGain = ctx2.createGain();
+  noiseGain.gain.setValueAtTime(0.5, now);
+  noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+  noise.connect(noiseFilter).connect(noiseGain).connect(ctx2.destination);
+  noise.start(now);
+
+  // A few bright glassy tones layered on top
+  const freqs = [1800, 2600, 3400].map(f => f * pitch * (0.9 + Math.random() * 0.2));
+  freqs.forEach((f, i) => {
+    const osc = ctx2.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = f;
+    const g = ctx2.createGain();
+    g.gain.setValueAtTime(0.12 / (i + 1), now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12 + i * 0.02);
+    osc.connect(g).connect(ctx2.destination);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  });
+}
+
+function sfxDrop() {
+  const ctx2 = getActx();
+  const now = ctx2.currentTime;
+  const osc = ctx2.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(180, now);
+  osc.frequency.exponentialRampToValueAtTime(60, now + 0.25);
+  const g = ctx2.createGain();
+  g.gain.setValueAtTime(0.25, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+  osc.connect(g).connect(ctx2.destination);
+  osc.start(now); osc.stop(now + 0.3);
+}
+
+function sfxMiss() {
+  const ctx2 = getActx();
+  const now = ctx2.currentTime;
+  const osc = ctx2.createOscillator();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(320, now);
+  osc.frequency.exponentialRampToValueAtTime(180, now + 0.1);
+  const g = ctx2.createGain();
+  g.gain.setValueAtTime(0.1, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+  osc.connect(g).connect(ctx2.destination);
+  osc.start(now); osc.stop(now + 0.12);
+}
+
+function sfxClick() {
+  const ctx2 = getActx();
+  const now = ctx2.currentTime;
+  const osc = ctx2.createOscillator();
+  osc.type = 'square';
+  osc.frequency.value = 600;
+  const g = ctx2.createGain();
+  g.gain.setValueAtTime(0.06, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+  osc.connect(g).connect(ctx2.destination);
+  osc.start(now); osc.stop(now + 0.05);
+}
+
+function sfxWin() {
+  const ctx2 = getActx();
+  const now = ctx2.currentTime;
+  const notes = [523.25, 659.25, 783.99, 1046.5]; // C E G C (major arpeggio)
+  notes.forEach((f, i) => {
+    const osc = ctx2.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = f;
+    const g = ctx2.createGain();
+    const t = now + i * 0.09;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.18, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+    osc.connect(g).connect(ctx2.destination);
+    osc.start(t); osc.stop(t + 0.45);
+  });
+}
+
+function sfxTick() {
+  const ctx2 = getActx();
+  const now = ctx2.currentTime;
+  const osc = ctx2.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.value = 880;
+  const g = ctx2.createGain();
+  g.gain.setValueAtTime(0.08, now);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+  osc.connect(g).connect(ctx2.destination);
+  osc.start(now); osc.stop(now + 0.08);
+}
 
 // ---- Precompute spawn schedule ----
 // Spawns happen only in [0, duration-1]; biased toward the end using pow < 1
@@ -288,11 +412,29 @@ function startGame() {
 function endGame() {
   gameState = 'over';
   const perfect = dropped === 0 && !comboDropped && balls.length === 0 && broken > 0;
-  if (score > bestScore) bestScore = score;
+  const key = TIMED_DURATION;
+  const prev = bestScores[key] || 0;
+  const isNewBest = !autoplay && score > prev;
+  if (isNewBest) bestScores[key] = score;
   overScreen.classList.remove('hidden');
-  document.getElementById('over-screen').querySelector('h2').textContent = perfect ? '✦ PERFECT ✦' : "TIME'S UP";
+  if (perfect || isNewBest) sfxWin(); else sfxTick();
+  let heading, bestLine;
+  if (autoplay) {
+    heading = perfect ? '✦ autoperfect ✦' : "TIME'S UP";
+    bestLine = 'autoplay';
+  } else if (perfect) {
+    heading = '✦ PERFECT ✦';
+    bestLine = isNewBest ? '★ new best' : (prev > 0 ? `best: ${prev}  ·  +${prev - score} to beat` : '');
+  } else if (isNewBest) {
+    heading = '★ NEW BEST ★';
+    bestLine = '';
+  } else {
+    heading = "TIME'S UP";
+    bestLine = prev > 0 ? `best: ${prev}  ·  +${prev - score} to beat` : '';
+  }
+  document.getElementById('over-screen').querySelector('h2').textContent = heading;
   document.getElementById('final-score-val').textContent = score;
-  document.getElementById('final-best').textContent = score > bestScore - 1 && broken > 0 ? '★ new best' : (bestScore > 0 ? 'best: ' + bestScore : '');
+  document.getElementById('final-best').textContent = bestLine;
   document.getElementById('final-breakdown').innerHTML = perfect
     ? `${broken} broken  ·  no drops  ·  no misses`
     : `${broken} broken  ·  ${dropped} dropped<br>max combo ×${maxComboReached}`;
@@ -311,6 +453,7 @@ function breakBall(b, px, py) {
   broken++;
   shards.push(...b.shatter());
   ripples.push(new Ripple(px, py));
+  sfxShatter(50 / b.r); // smaller balls = higher pitch
 
   const pts = combo; // points = current combo multiplier
   score += pts;
@@ -328,6 +471,7 @@ function breakBall(b, px, py) {
 function dropBall(b) {
   dropped++;
   comboDropped = true;
+  sfxDrop();
   if (combo > 1) {
     popups.push(new Popup(b.x, H - 60, '✕ combo lost', '#f05050'));
   }
@@ -418,9 +562,29 @@ class Ball {
     this.vy = 1 + Math.random() * 1.5;
     this.hue = 185 + Math.random() * 60;
     this.dead = false; this.dropped = false;
+    this.breakY = this.computeBreakY();
     this.crackAlpha = 0;
     this.cracks = this.genCracks();
     this.phase = Math.random() * Math.PI * 2;
+  }
+  // Simulate ball Y position after `seconds` of physics (60fps assumed)
+  simulateY(seconds) {
+    const frames = Math.max(0, Math.round(seconds * 60));
+    let y = this.y, vy = this.vy;
+    for (let i = 0; i < frames; i++) { vy += 0.04; y += vy; }
+    return y;
+  }
+  // Pick a random Y the ball will cross within the first (timeLeft - 0.3) seconds
+  computeBreakY() {
+    // Random target in 15–85% of screen
+    const randomY = H * (0.15 + Math.random() * 0.7);
+    // Simulate where the ball will be at timeLeft - 0.3s (the deadline)
+    const deadlineFrames = Math.max(0, Math.round((timeLeft - 0.3) * 60));
+    let y = this.y, vy = this.vy;
+    for (let i = 0; i < deadlineFrames; i++) { vy += 0.04; y += vy; }
+    const deadlineY = Math.min(y, H * 0.85);
+    // Use the random Y, unless the ball won't reach it before the deadline
+    return Math.min(randomY, deadlineY);
   }
   genCracks() {
     const lines = [], n = 4 + Math.floor(Math.random() * 4);
@@ -436,6 +600,11 @@ class Ball {
     this.phase += 0.03;
     if (this.x - this.r < 0) { this.x = this.r; this.vx = Math.abs(this.vx); }
     if (this.x + this.r > W) { this.x = W - this.r; this.vx = -Math.abs(this.vx); }
+    if (autoplay && !this.dropped && this.y >= this.breakY) {
+      this.dead = true;
+      breakBall(this, this.x, this.y);
+      return;
+    }
     if (this.y - this.r > H + 10 && !this.dropped) {
       this.dropped = true;
       this.dead = true;
@@ -516,6 +685,7 @@ function handleTap(px,py) {
   }
   if (!hit) {
     comboDropped = true;
+    if (combo > 1) sfxMiss();
     combo = 1;
     clearTimeout(comboTimer);
     updateUI();
