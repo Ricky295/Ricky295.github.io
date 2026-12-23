@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Countdown Widget</title>
+<style>
+  :root { color-scheme: light; --ink:#17212b; --muted:#6b7785; --line:#dfe5ea; --paper:#f4f6f8; --accent:#5865f2; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--ink); background:var(--paper); }
+  .page { width:min(1040px,100%); margin:0 auto; padding:56px 24px 72px; }
+  .eyebrow { color:var(--accent); font-size:12px; font-weight:750; letter-spacing:.14em; text-transform:uppercase; }
+  h1 { margin:10px 0 8px; font-size:clamp(30px,5vw,46px); letter-spacing:-.045em; }
+  .intro { color:var(--muted); line-height:1.6; margin:0 0 30px; max-width:650px; }
+  .layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(280px,.85fr); gap:22px; align-items:start; }
+  .card { background:white; border:1px solid var(--line); border-radius:18px; padding:24px; box-shadow:0 8px 28px #1b28340a; }
+  .card h2 { margin:0 0 20px; font-size:17px; letter-spacing:-.02em; }
+  label { display:block; color:#384450; font-size:13px; font-weight:650; margin:15px 0 7px; }
+  input, select { width:100%; height:44px; border:1px solid #d8dee5; border-radius:10px; padding:0 12px; background:white; color:var(--ink); font:inherit; }
+  input:focus,select:focus { outline:3px solid #5865f222; border-color:var(--accent); }
+  .color-row { display:flex; gap:12px; align-items:center; }
+  input[type=color] { width:54px; padding:4px; cursor:pointer; }
+  .hint { color:var(--muted); font-size:12px; line-height:1.5; margin:7px 0 0; }
+  button { border:0; border-radius:10px; padding:12px 16px; font:inherit; font-size:14px; font-weight:700; cursor:pointer; }
+  .primary { width:100%; margin-top:22px; background:var(--accent); color:#fff; }
+  .secondary { color:#344150; background:#edf0f4; }
+  .preview-wrap { min-height:160px; border-radius:14px; display:grid; place-items:center; padding:18px; background-color:#e8ecf1; background-image:radial-gradient(#bcc5ce 1px,transparent 1px); background-size:14px 14px; }
+  .widget { width:100%; min-height:78px; display:flex; align-items:center; gap:16px; padding:14px 16px; border-radius:17px; background:var(--accent); color:white; box-shadow:0 9px 24px color-mix(in srgb,var(--accent) 27%,transparent); }
+  .widget-copy { min-width:0; flex:1; }
+  .top { font-size:15px; font-weight:750; line-height:1.25; overflow-wrap:anywhere; }
+  .bottom { margin-top:4px; font-size:12px; opacity:.78; line-height:1.3; overflow-wrap:anywhere; }
+  .clock { display:flex; align-items:baseline; gap:5px; white-space:nowrap; font-variant-numeric:tabular-nums; flex:none; }
+  .clock strong { font-size:30px; line-height:1; letter-spacing:-.04em; font-weight:800; white-space:nowrap; flex:none; }
+  .clock > span { font-size:10px; opacity:.8; }
+  .dimensions { display:grid; grid-template-columns:1fr auto 1fr; align-items:end; gap:9px; max-width:270px; }
+  .dimensions label { margin-top:0; }
+  .dimensions input { height:38px; text-align:center; padding:0 8px; }
+  .times { padding-bottom:9px; color:var(--muted); font-weight:700; }
+  @keyframes blink { 50% { opacity:.28; } }
+  @keyframes flip { 0% { transform:rotateX(90deg); opacity:.2; } 100% { transform:rotateX(0); opacity:1; } }
+  @keyframes scroll { 0% { transform:translateY(70%); opacity:.2; } 100% { transform:translateY(0); opacity:1; } }
+  .anim-blink .separator { animation:blink 1s ease-in-out infinite; }
+  .digit { display:inline-block; }
+  .anim-flip .digit.is-changing { animation:flip .42s ease-out; transform-origin:50% 50%; }
+  .anim-scroll .digit.is-changing { animation:scroll .38s ease-out; }
+  .arrow { flex:none; font-size:20px; opacity:.85; }
+  @media(max-width:300px) {
+    .embed-page { padding:4px; }
+    .embed-page .widget { flex-wrap:wrap; align-content:center; gap:5px 8px; padding:9px 11px; border-radius:14px; }
+    .embed-page .widget-copy { flex:1 1 100%; }
+    .embed-page .top { font-size:17px; }
+    .embed-page .bottom { font-size:12px; }
+    .embed-page .clock { margin-left:0; flex:none; }
+    .embed-page .clock strong { font-size:24px; }
+    .embed-page .arrow { margin-left:auto; }
+  }
+  @media(max-width:180px) {
+    .embed-page .widget { gap:4px 6px; padding:8px 9px; }
+    .embed-page .bottom { display:none !important; }
+    .embed-page .top { font-size:16px; }
+    .embed-page .clock strong { font-size:22px; }
+    .embed-page .arrow { display:none; }
+  }
+  .output { display:none; margin-top:18px; }
+  .output h3 { font-size:14px; margin:18px 0 8px; }
+  .outbox { overflow-wrap:anywhere; border:1px solid var(--line); border-radius:9px; background:#f8fafb; padding:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; line-height:1.55; }
+  .copyrow { display:flex; justify-content:flex-end; margin-top:8px; }
+  .footnote { margin-top:18px; color:var(--muted); font-size:12px; line-height:1.55; }
+  .embed-page { min-height:100vh; display:grid; place-items:center; padding:10px; background:transparent; }
+  .embed-page .widget { max-width:100%; }
+  @media(max-width:760px) { .page{padding:34px 16px 48px}.layout{grid-template-columns:1fr}.card{padding:20px} }
+</style>
+</head>
+<body>
+<main class="page" id="configPage">
+  <div class="eyebrow">Countdown widget</div>
+  <h1>Make time visible.</h1>
+  <p class="intro">Set a title, a target date and a color. Generate a shareable URL or copy an iframe embed. The widget itself is rendered whenever its URL contains countdown settings.</p>
+  <div class="layout">
+    <section class="card">
+      <h2>Configure your countdown</h2>
+      <label for="topInput">Top name</label>
+      <input id="topInput" value="Start of the calendar" maxlength="90" placeholder="e.g. Start of the calendar">
+      <label for="bottomInput">Bottom name</label>
+      <input id="bottomInput" value="The big day is getting closer" maxlength="110" placeholder="Optional supporting line">
+      <label for="dateInput">Target date and time</label>
+      <input id="dateInput" type="datetime-local">
+      <label for="colorInput">Widget color</label>
+      <div class="color-row"><input id="colorInput" type="color" value="#5865f2"><span class="hint">Used for the background and accent.</span></div>
+      <label for="repeatInput">Repeat</label>
+      <select id="repeatInput"><option value="n">Never</option><option value="d">Daily</option><option value="w">Weekly</option><option value="2w">Biweekly (every 2 weeks)</option><option value="m">Monthly</option><option value="2m">Every 2 months</option><option value="s">Seasonal (every 3 months)</option><option value="2s">Every 6 months</option><option value="y">Yearly</option></select>
+      <p class="hint">A repeated countdown advances to its next occurrence after the target passes.</p>
+      <label>Widget size</label>
+      <div class="dimensions"><div><label for="widthInput">Width</label><input id="widthInput" type="number" min="120" max="2000" step="1" value="600"></div><span class="times">×</span><div><label for="heightInput">Height</label><input id="heightInput" type="number" min="70" max="800" step="1" value="150"></div></div>
+      <p class="hint">Width × height in pixels. The embed remains responsive on narrow screens.</p>
+      <label for="animationInput">Timer animation</label>
+      <select id="animationInput"><option value="none">None</option><option value="blink">Blink</option><option value="flip">Flip</option><option value="scroll">Scroll</option><option value="blink+flip">Blink + flip</option><option value="blink+scroll">Blink + scroll</option></select>
+      <button class="primary" id="generate">Generate URL &amp; embed code</button>
+    </section>
+    <section class="card">
+      <h2>Live preview</h2>
+      <div class="preview-wrap"><div class="widget" id="preview">
+        <div class="widget-copy"><div class="top" id="previewTop"></div><div class="bottom" id="previewBottom"></div></div>
+        <div class="clock"><strong id="previewClock">00:00:00</strong><span id="previewDays">0d</span></div><div class="arrow" aria-hidden="true">›</div>
+      </div></div>
+      <div class="output" id="output">
+        <h3>Shareable widget URL</h3><div class="outbox" id="urlOut"></div><div class="copyrow"><button class="secondary" data-copy="urlOut">Copy URL</button></div>
+        <h3>Iframe embed</h3><div class="outbox" id="iframeOut"></div><div class="copyrow"><button class="secondary" data-copy="iframeOut">Copy iframe</button></div>
+      </div>
+      <p class="footnote">URL settings: <code>top</code>, <code>bottom</code>, <code>color</code>, <code>date</code>, <code>repeat</code>, <code>animate</code>, <code>w</code>, <code>h</code>. Set size as width × height in pixels; <code>w</code> and <code>h</code> are the matching URL parameters. Repeats: <code>d</code> daily, <code>w</code> weekly, <code>2w</code> biweekly, <code>m</code> monthly, <code>2m</code> every two months, <code>s</code> seasonal (every 3 months), <code>2s</code> every 6 months, <code>y</code> yearly, <code>n</code> never. Animations: <code>none</code>, <code>blink</code>, <code>flip</code>, <code>scroll</code>, <code>blink+flip</code>, <code>blink+scroll</code>. When more than 24 hours remain, the timer shows days plus time; on narrower widgets it omits seconds. Under 24 hours it shows <code>hh:mm:ss</code>. Widget background is transparent.</p>
+    </section>
+  </div>
+</main>
+<div class="embed-page" id="embedPage" hidden><div class="widget" id="embedWidget"><div class="widget-copy"><div class="top" id="embedTop"></div><div class="bottom" id="embedBottom"></div></div><div class="clock"><strong id="embedClock">00:00:00</strong><span id="embedDays">0d</span></div><div class="arrow" aria-hidden="true">›</div></div></div>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const hasWidgetSettings = ['top','bottom','color','date','repeat','animate','w','h'].some(k => params.has(k));
+  const $ = id => document.getElementById(id);
+  const defaultTarget = () => { const d = new Date(Date.now()+7*86400000); d.setSeconds(0,0); return d; };
+  const asLocalInput = d => { const z = new Date(d.getTime()-d.getTimezoneOffset()*60000); return z.toISOString().slice(0,16); };
+  if (!hasWidgetSettings) {
+    $('dateInput').value = asLocalInput(defaultTarget());
+    const refreshPreview = () => {
+      $('previewTop').textContent = $('topInput').value || 'Countdown';
+      $('previewBottom').textContent = $('bottomInput').value;
+      $('preview').style.setProperty('--accent',$('colorInput').value);
+    };
+    ['topInput','bottomInput','colorInput'].forEach(id => $(id).addEventListener('input',refreshPreview));
+    refreshPreview();
+    $('generate').addEventListener('click', () => {
+      const date = new Date($('dateInput').value);
+      if (!Number.isFinite(date.getTime())) { $('dateInput').focus(); return; }
+      const width=Math.max(120,Math.min(2000,Number($('widthInput').value)||600));
+      const height=Math.max(70,Math.min(800,Number($('heightInput').value)||150));
+      const q = new URLSearchParams({top:$('topInput').value || 'Countdown',bottom:$('bottomInput').value,color:$('colorInput').value,date:date.toISOString(),repeat:$('repeatInput').value || 'n',animate:$('animationInput').value,w:String(width),h:String(height)});
+      const url = new URL(location.href); url.search = q.toString(); url.hash = '';
+      const iframe = `<iframe src="${url.href}" width="${width}" height="${height}" title="${($('topInput').value || 'Countdown').replaceAll('&','&amp;').replaceAll('"','&quot;')}" frameborder="0" loading="lazy" style="border:0;max-width:100%;overflow:hidden" scrolling="no"></iframe>`;
+      $('urlOut').textContent = url.href; $('iframeOut').textContent = iframe; $('output').style.display='block';
+    });
+    document.querySelectorAll('[data-copy]').forEach(btn => btn.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText($(btn.dataset.copy).textContent); const old=btn.textContent; btn.textContent='Copied'; setTimeout(()=>btn.textContent=old,1200); }
+      catch { const r=document.createRange(); r.selectNodeContents($(btn.dataset.copy)); const s=getSelection(); s.removeAllRanges(); s.addRange(r); }
+    }));
+    return;
+  }
+  document.body.classList.add('is-embed'); $('configPage').hidden=true; $('embedPage').hidden=false;
+  document.documentElement.style.colorScheme='light';
+  const top = params.get('top') ?? params.get('name') ?? 'Countdown';
+  const bottom = params.get('bottom') ?? '';
+  let color = params.get('color') || '#5865f2'; if (!/^#[\da-f]{6}$/i.test(color)) color='#5865f2';
+  let target = new Date(params.get('date') || Date.now()+86400000); if (!Number.isFinite(target.getTime())) target=new Date(Date.now()+86400000);
+  const repeat=params.get('repeat') || 'n';
+  const animate=(params.get('animate') || 'none').split('+').filter(x=>['blink','flip','scroll'].includes(x));
+  const applyRepeat = now => {
+    let d=new Date(target);
+    if (repeat==='d' || repeat==='w' || repeat==='2w') { const step=repeat==='d'?1:repeat==='w'?7:14; if(d<=now) d.setDate(d.getDate()+(Math.floor((now-d)/86400000/step)+1)*step); }
+    else if (['m','2m','s','2s','y'].includes(repeat)) {
+      const monthStep={m:1,'2m':2,s:3,'2s':6,y:12}[repeat], oldDay=d.getDate(); let guard=0;
+      while(d<=now && guard++<500) { const month=d.getMonth()+monthStep; d.setDate(1); d.setMonth(month); d.setDate(Math.min(oldDay,new Date(d.getFullYear(),d.getMonth()+1,0).getDate())); }
+    }
+    return d;
+  };
+  const widget=$('embedWidget'); widget.style.setProperty('--accent',color); widget.classList.add(...animate.map(x=>`anim-${x}`));
+  $('embedTop').textContent=top; $('embedBottom').textContent=bottom; $('embedBottom').style.display=bottom?'':'none';
+  let previousClock='';
+  const renderClock = value => {
+    const clock=$('embedClock'), fragment=document.createDocumentFragment();
+    [...value].forEach((char,index)=>{
+      if (/\d/.test(char)) {
+        const digit=document.createElement('span'); digit.className='digit'; digit.textContent=char;
+        if (previousClock[index]!==char && animate.some(x=>x==='flip'||x==='scroll')) digit.classList.add('is-changing');
+        fragment.appendChild(digit);
+      } else if (char===':') {
+        const separator=document.createElement('span'); separator.className='separator'; separator.textContent=char; fragment.appendChild(separator);
+      } else fragment.appendChild(document.createTextNode(char));
+    });
+    clock.replaceChildren(fragment); previousClock=value;
+  };
+  const tick=()=>{
+    const now=new Date(), diff=Math.max(0,applyRepeat(now)-now);
+    const total=Math.floor(diff/1000), days=Math.floor(total/86400), hours=Math.floor(total%86400/3600), mins=Math.floor(total%3600/60), secs=total%60;
+    const wide=(widget.getBoundingClientRect().width||Number(params.get('w'))||600)>=500;
+    renderClock(days>0?`${days}d ${[String(hours).padStart(2,'0'),String(mins).padStart(2,'0'),...(wide?[String(secs).padStart(2,'0')]:[])].join(':')}`:[String(hours).padStart(2,'0'),String(mins).padStart(2,'0'),String(secs).padStart(2,'0')].join(':'));
+    $('embedDays').textContent='';
+    const fixedH=Number(params.get('h')); if(fixedH>0) document.body.style.minHeight=`${fixedH}px`;
+    const fixedW=Number(params.get('w')); if(fixedW>0) widget.style.maxWidth=`${fixedW}px`;
+  };
+  tick(); setInterval(tick,1000);
+})();
+</script>
+</body>
+</html>
