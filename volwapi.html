@@ -52,14 +52,14 @@
     <section id="api" class="api-section">
       <div class="wrap">
         <div class="section-head"><div><div class="section-kicker">02 / API reference</div><h2>Small interface.<br>Useful weather.</h2></div><p>Use the deployed web-app URL as the base. Public reads use GET; station creation, password-protected actions, and weather posts use POST with a JSON or form body.</p></div>
-        <div class="base-url"><small>Base URL</small><code>https://script.google.com/macros/s/AKfycbywmJDowBYtAgT9akfSAHWfFHrfBzejyr2vV_ktxovZgQ4jotC1CLmxnwNNPoNH-5Mq/exec</code></div>
+        <div class="base-url"><small>Base URL</small><code>https://script.google.com/macros/s/AKfycbwaWZ_W8otv5KY6jKmIX558v5xvxSvQWMi9bR3KeD0Sa3KkvdZzihF0HQGPmk6RXm0h/exec</code></div>
         <div class="api-list">
           <div class="api-row"><div class="verb">GET · PUBLIC</div><div class="endpoint">?method=health</div><div class="api-detail">Simple availability check. Returns an `ok` status and service name.</div></div>
-          <div class="api-row"><div class="verb">POST · PUBLIC</div><div class="endpoint">?method=make_station<small>body: {"lat":45.523,"lon":9.183}</small></div><div class="api-detail">Creates a station and returns its UUID plus a random 64-character password. Save the password immediately; it is shown only once.</div></div>
-          <div class="api-row"><div class="verb">POST · PASSWORD</div><div class="endpoint">?method=modify_station<small>body: uuid, password, lat, lon</small></div><div class="api-detail">Changes coordinates for an existing station. Requires the station UUID and password.</div></div>
+          <div class="api-row"><div class="verb">POST · PUBLIC</div><div class="endpoint">?method=make_station<small>body: {"lat":45.523,"lon":9.183,"notes":"DHT20 sensor; reports every 5 minutes"} · notes optional</small></div><div class="api-detail">Creates a station and returns its UUID plus a random 64-character password. Save the password immediately; it is shown only once.</div></div>
+          <div class="api-row"><div class="verb">POST · PASSWORD</div><div class="endpoint">?method=modify_station<small>body: uuid, password, lat, lon, notes (optional)</small></div><div class="api-detail">Changes coordinates and, if supplied, the station's free-text notes. Omit `notes` to leave the current note unchanged; send an empty value to clear it. Requires the station UUID and password.</div></div>
           <div class="api-row"><div class="verb">POST · PASSWORD</div><div class="endpoint">?method=remove_station<small>body: uuid, password</small></div><div class="api-detail">Removes the station. Existing weather rows are retained but public searches only include existing stations.</div></div>
-          <div class="api-row"><div class="verb">POST · PASSWORD</div><div class="endpoint">?method=station_info<small>body: uuid, password</small></div><div class="api-detail">Returns a station’s UUID and rounded coordinates. `method=info` is also accepted.</div></div>
-          <div class="api-row"><div class="verb">GET</div><div class="endpoint">?method=stations<small>&amp;lat=…&amp;lon=…</small></div><div class="api-detail">Lists stations ordered from nearest to farthest from the supplied coordinates. Each result includes distance in kilometers.</div></div>
+          <div class="api-row"><div class="verb">POST · PASSWORD</div><div class="endpoint">?method=station_info<small>body: uuid, password</small></div><div class="api-detail">Returns a station’s UUID, rounded coordinates, and notes. `method=info` is also accepted.</div></div>
+          <div class="api-row"><div class="verb">GET</div><div class="endpoint">?method=stations<small>&amp;lat=…&amp;lon=…</small></div><div class="api-detail">Lists stations ordered from nearest to farthest from the supplied coordinates. Each result includes distance in kilometers and its optional public `notes` string.</div></div>
           <div class="api-row"><div class="verb">GET</div><div class="endpoint">?method=search<small>&amp;max_distance=10&amp;max_time_rollback=1.30&amp;sort=recent&amp;latest=10&amp;lat=…&amp;lon=…</small></div><div class="api-detail">Finds readings from stations within `max_distance` km and the requested look-back window. `sort` is `recent` / `latest` or `nearest`; nearest sorts by distance, with newest first for ties. `latest` defaults to 10; set `latest=-1` to return every matching reading. Response includes the station UUID.</div></div>
           <div class="api-row"><div class="verb">GET</div><div class="endpoint">?method=data_from_station<small>&amp;station=&lt;uuid&gt;</small></div><div class="api-detail">Returns that station’s weather history, oldest first, with `count` and a `history` array. The station must still exist.</div></div>
           <div class="api-row"><div class="verb">POST · PASSWORD</div><div class="endpoint">?method=post</div><div class="api-detail">Adds a weather reading. `uuid`, `password`, and `temp` are required; `hum` and `pre` are optional. Send credentials in the request body, never in the URL.</div></div>
@@ -79,7 +79,7 @@ Content-Type: application/json
       </div>
     </section>
     <section class="security">
-      <div class="wrap"><div class="notice"><div class="notice-mark">!</div><div><h3>Save your station password when it is created</h3><p>The API returns the 64-character password only once. Keep it private and send it in POST request bodies—not URLs. Public station listings still expose UUIDs and approximate locations, while public search and history expose weather readings. Four-decimal rounding is about 11 metres north-to-south; longitude precision varies with latitude.</p></div></div></div>
+      <div class="wrap"><div class="notice"><div class="notice-mark">!</div><div><h3>Save your station password when it is created</h3><p>The API returns the 64-character password only once. Keep it private and send it in POST request bodies—not URLs. Public station listings expose UUIDs, approximate locations, and any station notes you add. Do not include private or sensitive information in notes. Public search and history also expose weather readings. Four-decimal rounding is about 11 metres north-to-south; longitude precision varies with latitude.</p></div></div></div>
     </section>
   </main>
   <footer class="footer"><div class="wrap footer-inner"><a class="brand" href="#top"><span class="brand-mark">V·</span>VOLW API</a><span>Very Open and Local Weather</span><a href="#api">Read the API reference ↑</a></div></footer>
@@ -90,15 +90,16 @@ Content-Type: application/json
       <form id="station-form">
         <label class="field-label" for="lat">Station coordinates</label>
         <div class="coord-row"><input class="coord-input" id="lat" name="lat" type="number" step="any" min="-90" max="90" placeholder="Latitude" required><input class="coord-input" id="lon" name="lon" type="number" step="any" min="-180" max="180" placeholder="Longitude" required></div>
+        <label class="field-label" for="notes">Station notes <span style="font-weight:500;color:#70818a">(optional, public)</span></label><textarea class="coord-input" id="notes" name="notes" rows="3" maxlength="1000" placeholder="Location context, sensors, refresh interval, availability, or other details" style="resize:vertical"></textarea>
         <button class="autodetect" id="locate" type="button">◎ &nbsp; Auto-detect my location</button><p class="geo-status" id="geo-status" aria-live="polite"></p>
         <div class="dialog-warning"><span>!</span><div><b>Save both values from the response.</b>The API returns the station UUID and a 64-character password once. Keep the password private; it is required for posting and station management.</div></div>
         <button class="button dialog-submit" type="submit">Create station <span aria-hidden="true">↗</span></button>
-        <p class="dialog-foot">Coordinates are rounded to four decimal places before they are stored. The JSON response opens in a new tab so this page can stay open.</p>
+        <p class="dialog-foot">Coordinates are rounded to four decimal places before storage. Notes are optional and publicly visible. The JSON response opens in a new tab so this page can stay open.</p>
       </form>
     </div>
   </dialog>
   <script>
-    const API_BASE = 'https://script.google.com/macros/s/AKfycbywmJDowBYtAgT9akfSAHWfFHrfBzejyr2vV_ktxovZgQ4jotC1CLmxnwNNPoNH-5Mq/exec';
+    const API_BASE = 'https://script.google.com/macros/s/AKfycbwaWZ_W8otv5KY6jKmIX558v5xvxSvQWMi9bR3KeD0Sa3KkvdZzihF0HQGPmk6RXm0h/exec';
     const dialog = document.getElementById('station-dialog');
     document.querySelectorAll('[data-open-station]').forEach(button => button.addEventListener('click', () => dialog.showModal()));
     document.querySelector('.close').addEventListener('click', () => dialog.close());
@@ -127,7 +128,7 @@ Content-Type: application/json
       form.action = API_BASE + '?method=make_station';
       form.target = target;
       form.style.display = 'none';
-      [['lat', lat], ['lon', lon]].forEach(([name, value]) => {
+      [['lat', lat], ['lon', lon], ['notes', document.getElementById('notes').value.trim()]].forEach(([name, value]) => {
         const input = document.createElement('input');
         input.type = 'hidden'; input.name = name; input.value = value;
         form.appendChild(input);
