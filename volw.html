@@ -201,11 +201,14 @@
             <input type="number" step="0.01" min="0" id="search-rollback" required value="48.00" class="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
           </div>
           <div>
-            <label class="block text-xs font-medium text-slate-600 mb-1" for="search-latest">Results</label>
-            <select id="search-latest" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none">
-              <option value="10">Latest 10</option>
-              <option value="-1">All matching</option>
-            </select>
+            <label class="block text-xs font-medium text-slate-600 mb-1" for="search-result-mode">Results</label>
+            <div class="flex gap-2">
+              <select id="search-result-mode" onchange="syncResultLimitControl()" class="w-1/2 min-w-0 px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                <option value="latest">Latest</option>
+                <option value="all">See all</option>
+              </select>
+              <input id="search-latest-count" type="number" min="1" step="1" value="10" inputmode="numeric" aria-label="Number of latest results" class="w-1/2 min-w-0 px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+            </div>
           </div>
           <div class="flex flex-col justify-end">
             <div class="flex space-x-2">
@@ -602,8 +605,9 @@
     window.addEventListener('DOMContentLoaded', () => {
       initializeTheme();
       renderSavedStations();
-      checkApiHealth();
+      // Request location immediately so distance-based station views never use 0,0.
       initializeFromUrl();
+      checkApiHealth();
     });
 
     function updateUrlParameter(name, value) {
@@ -619,6 +623,8 @@
       if (station && station.trim()) {
         switchTab('stations');
         loadStationHistory(station.trim(), null, null);
+        // Still acquire GPS in the background for station-list distance sorting.
+        acquireCurrentLocation({ autoSearch: false, silent: true });
         return;
       }
 
@@ -631,6 +637,8 @@
           if (Number.isFinite(lat) && lat >= -90 && lat <= 90 && Number.isFinite(lon) && lon >= -180 && lon <= 180) {
             document.getElementById('search-lat').value = lat;
             document.getElementById('search-lon').value = lon;
+            handleSearchWeather();
+            return;
           } else {
             showToast('Invalid location link. Latitude must be -90 to 90 and longitude -180 to 180.', 'error');
           }
@@ -638,7 +646,9 @@
           showToast('Location link format should be ?location=latitude,longitude.', 'error');
         }
       }
-      handleSearchWeather();
+
+      // Browser GPS requires a secure context (HTTPS/localhost) and user permission.
+      acquireCurrentLocation({ autoSearch: true });
     }
 
     // =========================================================================
@@ -749,23 +759,49 @@
     // GEOLOCATION HELPER
     // =========================================================================
     function useCurrentLocation(targetPrefix) {
+      acquireCurrentLocation({ targetPrefix, autoSearch: targetPrefix === 'search' });
+    }
+
+    function acquireCurrentLocation({ targetPrefix = null, autoSearch = false, silent = false } = {}) {
       if (!navigator.geolocation) {
-        showToast('Geolocation is not supported by your browser.', 'error');
+        if (!silent) showToast('Geolocation is unavailable. Open this page over HTTPS and allow location access.', 'error');
         return;
       }
-      showToast('Acquiring GPS coordinates...', 'info');
+      if (!silent) showToast('Acquiring GPS coordinates...', 'info');
       navigator.geolocation.getCurrentPosition(
         pos => {
-          const lat = pos.coords.latitude.toFixed(4);
-          const lon = pos.coords.longitude.toFixed(4);
-          document.getElementById(`${targetPrefix}-lat`).value = lat;
-          document.getElementById(`${targetPrefix}-lon`).value = lon;
-          showToast(`Location updated (${lat}, ${lon})`, 'success');
-          if (targetPrefix === 'search') handleSearchWeather();
+          const lat = pos.coords.latitude.toFixed(6);
+          const lon = pos.coords.longitude.toFixed(6);
+          const targets = targetPrefix ? [targetPrefix] : ['search', 'create'];
+          targets.forEach(prefix => {
+            const latInput = document.getElementById(`${prefix}-lat`);
+            const lonInput = document.getElementById(`${prefix}-lon`);
+            if (latInput && lonInput) {
+              latInput.value = lat;
+              lonInput.value = lon;
+            }
+          });
+          if (!silent || autoSearch) showToast(`GPS location ready (${lat}, ${lon})`, 'success');
+          if (autoSearch) handleSearchWeather();
+          // Refresh station distances only if that view is currently visible.
+          if (!document.getElementById('view-stations').classList.contains('hidden')) loadStationsList();
         },
         err => {
-          showToast('Unable to retrieve location: ' + err.message, 'error');
-        }
+          if (!silent) {
+            const reason = err.code === 1 ? 'Location permission was denied.'
+              : err.code === 2 ? 'Your device could not determine a location.'
+              : 'GPS lookup timed out.';
+            showToast(`${reason} Allow location access and try Use My Location again.`, 'error');
+          }
+          if (autoSearch) {
+            document.getElementById('search-results-container').innerHTML = `
+              <div class="bg-white rounded-2xl border border-amber-200 p-8 text-center">
+                <p class="text-sm font-semibold text-slate-800">Waiting for a valid location</p>
+                <p class="text-xs text-slate-500 mt-1">Allow location access, then choose “Use My Location”. No search was made from 0,0.</p>
+              </div>`;
+          }
+        },
+        { enableHighAccuracy: false, maximumAge: 60000, timeout: 10000 }
       );
     }
 
@@ -783,7 +819,9 @@
       const max_distance = document.getElementById('search-dist').value;
       const max_time_rollback = document.getElementById('search-rollback').value;
       const sort = document.getElementById('search-sort').value;
-      const latest = document.getElementById('search-latest').value;
+      const resultMode = document.getElementById('search-result-mode').value;
+      const countInput = document.getElementById('search-latest-count');
+      const latest = resultMode === 'all' ? -1 : Math.max(1, Math.floor(Number(countInput.value) || 10));
       const numericLat = Number(lat), numericLon = Number(lon);
       if (Number.isFinite(numericLat) && Number.isFinite(numericLon)) {
         updateUrlParameter('location', `${numericLat},${numericLon}`);
@@ -886,8 +924,12 @@
     // =========================================================================
     async function loadStationsList() {
       const listEl = document.getElementById('stations-list');
-      const lat = document.getElementById('search-lat').value || 0;
-      const lon = document.getElementById('search-lon').value || 0;
+      const lat = document.getElementById('search-lat').value;
+      const lon = document.getElementById('search-lon').value;
+      if (!lat || !lon || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) {
+        listEl.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">Enable GPS or enter a location in Live Weather Explorer to sort stations by distance.</p>`;
+        return;
+      }
 
       listEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-8">Fetching stations...</p>`;
 
@@ -1171,8 +1213,19 @@
       showToast('Copied to clipboard!', 'info');
     }
 
+    function syncResultLimitControl() {
+      const allSelected = document.getElementById('search-result-mode').value === 'all';
+      const countInput = document.getElementById('search-latest-count');
+      countInput.disabled = allSelected;
+      countInput.classList.toggle('opacity-50', allSelected);
+      countInput.classList.toggle('cursor-not-allowed', allSelected);
+      countInput.setAttribute('aria-disabled', String(allSelected));
+    }
+
     function formatTimeAgo(date) {
-      const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
+      const timestamp = date instanceof Date ? date.getTime() : new Date(date).getTime();
+      if (!Number.isFinite(timestamp)) return 'Time unavailable';
+      const seconds = Math.floor((Date.now() - timestamp) / 1000);
       if (seconds < 60) return 'Just now';
       const minutes = Math.floor(seconds / 60);
       if (minutes < 60) return `${minutes}m ago`;
