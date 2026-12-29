@@ -1,0 +1,1383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Draw a Bike — 100m Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+            overflow: hidden;
+            touch-action: none;
+        }
+        .font-display { font-family: 'Fredoka', sans-serif; }
+        canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+        .tool-btn {
+            transition: transform 0.1s ease, box-shadow 0.15s ease;
+        }
+        .tool-btn:active { transform: scale(0.95); }
+        .tool-btn.active {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 0 0 #0f172a;
+            border-color: #0f172a;
+        }
+        .comic-card {
+            border: 3px solid #0f172a;
+            box-shadow: 5px 5px 0 0 #0f172a;
+        }
+        .comic-btn {
+            border: 3px solid #0f172a;
+            box-shadow: 0 4px 0 0 #0f172a;
+            transition: transform 0.1s ease, box-shadow 0.1s ease;
+        }
+        .comic-btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 0 #0f172a;
+        }
+        .speedometer {
+            min-width: 116px;
+            border: 3px solid #0f172a;
+            box-shadow: 3px 3px 0 0 #0f172a;
+            background: #dbeafe;
+            border-radius: 14px;
+            padding: 4px 10px 5px;
+            line-height: 1;
+            text-align: center;
+        }
+        .speedometer .speed-value {
+            font-family: 'Fredoka', sans-serif;
+            font-size: 1.65rem;
+            font-weight: 700;
+            letter-spacing: -0.04em;
+        }
+        .speedometer .speed-unit {
+            font-size: 0.62rem;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #475569;
+        }
+        .speed-btn {
+            border: 2px solid #0f172a;
+            border-radius: 8px;
+            padding: 1px 7px;
+            font-size: 0.72rem;
+            font-weight: 800;
+            background: #f1f5f9;
+            color: #334155;
+            line-height: 1.3;
+        }
+        .speed-btn.active-speed {
+            background: #f59e0b;
+            color: #0f172a;
+            box-shadow: 1.5px 1.5px 0 0 #0f172a;
+        }
+        .ride-metrics {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            border: 2px solid #0f172a;
+            border-radius: 12px;
+            background: #fef3c7;
+            padding: 7px 9px;
+            font-size: 0.82rem;
+            font-weight: 800;
+            line-height: 1;
+            white-space: nowrap;
+        }
+        .ride-metrics strong { font-family: 'Fredoka', sans-serif; font-size: 1rem; }
+        .ride-metrics .metric-divider { color: #94a3b8; }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col bg-[#fffdf7]">
+
+    <!-- Top Header & Status -->
+    <header class="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 border-b-[3px] border-slate-900 bg-white z-20 shrink-0">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-amber-400 border-[3px] border-slate-900 flex items-center justify-center text-xl shadow-[2px_2px_0_0_#0f172a]">
+                🚲
+            </div>
+            <div>
+                <h1 class="font-display font-bold text-lg sm:text-xl leading-none text-slate-900">Draw a Bike!</h1>
+                <p id="subtitle-text" class="text-xs font-semibold text-slate-500">Sketch a bike & try to ride 100m</p>
+            </div>
+        </div>
+
+        <!-- Distance Bar (Visible during Ride) -->
+        <div id="hud-bar" class="hidden flex-1 max-w-md mx-2">
+            <div class="flex justify-between text-xs font-bold mb-1">
+                <span id="distance-label" class="font-display text-sm text-slate-900">0.0 m</span>
+                <span class="text-slate-400">100.0 m</span>
+            </div>
+            <div class="w-full h-3.5 bg-slate-200 rounded-full border-2 border-slate-900 overflow-hidden">
+                <div id="progress-fill" class="h-full bg-emerald-400 w-0 transition-all duration-75"></div>
+            </div>
+        </div>
+
+        <!-- Live ride speed -->
+        <div id="speedometer" class="speedometer hidden" aria-live="polite">
+            <div id="speed-value" class="speed-value">0</div>
+            <div class="speed-unit">km/h</div>
+        </div>
+
+        <div id="ride-metrics" class="ride-metrics hidden" aria-live="polite">
+            <span>⏱ <strong id="stopwatch-value">0.00</strong></span>
+            <span class="metric-divider">|</span>
+            <span>🧍 <strong id="human-rpm-value">0</strong></span>
+            <span class="metric-divider">|</span>
+            <span>⚙️ <strong id="wheel-rpm-value">0</strong></span>
+        </div>
+
+        <!-- Simulation speed control -->
+        <div id="speed-ctrl" class="hidden items-center gap-1 bg-white border-2 border-slate-900 rounded-xl px-1.5 py-1">
+            <span class="text-[10px] font-extrabold uppercase tracking-wide text-slate-400 px-0.5">Sim</span>
+            <button data-speed="1" class="speed-btn active-speed">1×</button>
+            <button data-speed="2" class="speed-btn">2×</button>
+            <button data-speed="5" class="speed-btn">5×</button>
+            <button data-speed="10" class="speed-btn">10×</button>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex items-center gap-2">
+            <button id="btn-edit" class="hidden comic-btn bg-amber-300 hover:bg-amber-400 text-slate-900 font-display font-bold px-4 py-1.5 rounded-xl text-sm">
+                ✏️ Edit Bike
+            </button>
+            <button id="btn-retry" class="hidden comic-btn bg-sky-300 hover:bg-sky-400 text-slate-900 font-display font-bold px-4 py-1.5 rounded-xl text-sm">
+                🔄 Retry
+            </button>
+            <button id="btn-export" class="comic-btn bg-violet-200 hover:bg-violet-300 text-slate-900 font-display font-bold px-3 py-1.5 rounded-xl text-sm" title="Save your bike as a shareable PNG">
+                💾 Export PNG
+            </button>
+            <button id="btn-import" class="comic-btn bg-white hover:bg-slate-100 text-slate-900 font-display font-bold px-3 py-1.5 rounded-xl text-sm" title="Load a bike exported as PNG">
+                📁 Import PNG
+            </button>
+            <input type="file" id="file-import" accept="image/png" class="hidden">
+            <button id="btn-ride" class="comic-btn bg-emerald-400 hover:bg-emerald-500 text-slate-900 font-display font-bold px-5 py-1.5 rounded-xl text-sm">
+                ▶ Ride 100m!
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Canvas Area -->
+    <main class="relative flex-1 w-full overflow-hidden">
+        <canvas id="sim-canvas"></canvas>
+
+        <!-- Funny Verdict Overlay Banner -->
+        <div id="verdict-banner" class="hidden absolute top-4 left-1/2 -translate-x-1/2 pointer-events-none z-10 text-center w-[90%] max-w-lg">
+            <div class="inline-block bg-white/95 comic-card rounded-2xl px-6 py-3">
+                <div id="verdict-num" class="font-display font-bold text-3xl text-slate-900 leading-none">#7</div>
+                <div id="verdict-text" class="font-display font-semibold text-lg text-rose-500 mt-1">wheels not attached</div>
+            </div>
+        </div>
+
+        <!-- Draw Mode Guide Watermark -->
+        <div id="draw-hint" class="absolute top-3 left-1/2 -translate-x-1/2 pointer-events-none bg-slate-900/5 border border-slate-900/10 rounded-full px-4 py-1 text-xs font-semibold text-slate-500">
+            Select a part below and draw it on the blueprint!
+        </div>
+
+        <!-- Preset Pills (Top Right in Draw Mode) -->
+        <div id="preset-panel" class="absolute top-12 right-3 flex flex-col gap-1.5 z-10">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 text-right pr-1">Funny Examples</span>
+            <button data-preset="good" class="comic-btn bg-white hover:bg-sky-50 text-slate-800 text-xs font-bold px-3 py-1 rounded-lg text-left">✅ Normal Bike</button>
+            <button data-preset="detached" class="comic-btn bg-white hover:bg-rose-50 text-slate-800 text-xs font-bold px-3 py-1 rounded-lg text-left">💨 Detached Wheels</button>
+            <button data-preset="square" class="comic-btn bg-white hover:bg-pink-50 text-slate-800 text-xs font-bold px-3 py-1 rounded-lg text-left">🟦 Square Wheels</button>
+            <button data-preset="noseat" class="comic-btn bg-white hover:bg-amber-50 text-slate-800 text-xs font-bold px-3 py-1 rounded-lg text-left">🪑 Forgot Seat</button>
+            <button data-preset="nopedals" class="comic-btn bg-white hover:bg-emerald-50 text-slate-800 text-xs font-bold px-3 py-1 rounded-lg text-left">🦶 Forgot Pedals</button>
+            <button data-preset="triangle" class="comic-btn bg-white hover:bg-yellow-50 text-slate-800 text-xs font-bold px-3 py-1 rounded-lg text-left">🔺 Triangle Wheels</button>
+        </div>
+    </main>
+
+    <!-- Bottom Drawing Toolbar -->
+    <footer id="draw-toolbar" class="w-full bg-white border-t-[3px] border-slate-900 px-3 py-2.5 flex flex-wrap items-center justify-center gap-2 z-20 shrink-0">
+        <button data-tool="frame" class="tool-btn active flex items-center gap-2 px-3.5 py-2 rounded-xl border-2 border-slate-900 bg-sky-100 font-bold text-xs sm:text-sm">
+            <span class="w-3.5 h-3.5 rounded-full bg-slate-900 inline-block"></span> Frame
+        </button>
+        <button data-tool="wheel" class="tool-btn flex items-center gap-2 px-3.5 py-2 rounded-xl border-2 border-slate-300 bg-blue-100 font-bold text-xs sm:text-sm">
+            <span class="w-3.5 h-3.5 rounded-full bg-sky-500 border border-slate-900 inline-block"></span> Wheel
+        </button>
+        <button data-tool="seat" class="tool-btn flex items-center gap-2 px-3.5 py-2 rounded-xl border-2 border-slate-300 bg-amber-100 font-bold text-xs sm:text-sm">
+            <span class="w-3.5 h-3.5 rounded-full bg-amber-500 border border-slate-900 inline-block"></span> Seat
+        </button>
+        <button data-tool="pedals" class="tool-btn flex items-center gap-2 px-3.5 py-2 rounded-xl border-2 border-slate-300 bg-rose-100 font-bold text-xs sm:text-sm">
+            <span class="w-3.5 h-3.5 rounded-full bg-rose-500 border border-slate-900 inline-block"></span> Pedals (roughly inside frame)
+        </button>
+
+        <div class="h-6 w-[2px] bg-slate-200 mx-1 hidden sm:block"></div>
+
+        <button id="btn-undo" class="comic-btn bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-3 py-2 rounded-xl text-xs sm:text-sm">
+            ↩ Undo
+        </button>
+        <button id="btn-clear" class="comic-btn bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold px-3 py-2 rounded-xl text-xs sm:text-sm">
+            🗑 Clear
+        </button>
+    </footer>
+
+    <script>
+        /**
+         * Draw-a-Bike 100m Physics Simulator
+         * Single-file canvas game with custom drawing, shape analysis,
+         * and comedic failure physics!
+         */
+
+        const canvas = document.getElementById('sim-canvas');
+        const ctx = canvas.getContext('2d');
+
+        // UI Elements
+        const btnRide = document.getElementById('btn-ride');
+        const btnEdit = document.getElementById('btn-edit');
+        const btnRetry = document.getElementById('btn-retry');
+        const btnUndo = document.getElementById('btn-undo');
+        const btnClear = document.getElementById('btn-clear');
+        const drawToolbar = document.getElementById('draw-toolbar');
+        const presetPanel = document.getElementById('preset-panel');
+        const drawHint = document.getElementById('draw-hint');
+        const hudBar = document.getElementById('hud-bar');
+        const speedometer = document.getElementById('speedometer');
+        const speedValue = document.getElementById('speed-value');
+        const rideMetrics = document.getElementById('ride-metrics');
+        const stopwatchValue = document.getElementById('stopwatch-value');
+        const humanRpmValue = document.getElementById('human-rpm-value');
+        const wheelRpmValue = document.getElementById('wheel-rpm-value');
+        const distanceLabel = document.getElementById('distance-label');
+        const progressFill = document.getElementById('progress-fill');
+        const verdictBanner = document.getElementById('verdict-banner');
+        const verdictNum = document.getElementById('verdict-num');
+        const verdictText = document.getElementById('verdict-text');
+        const subtitleText = document.getElementById('subtitle-text');
+
+        // App State
+        let mode = 'draw'; // 'draw' | 'sim'
+        let currentTool = 'frame';
+        let isDrawing = false;
+        let currentStroke = null;
+        let pedalCenter = null;
+        let strokes = []; // Array of { tool, points: [{x,y}], color }
+        let dpr = window.devicePixelRatio || 1;
+        let width = 800, height = 500;
+
+        // Blueprint coordinate origin (center-ish of canvas)
+        let bpOriginX = 0;
+        let bpOriginY = 0;
+        const GROUND_OFFSET = 110; // Distance from bottom of screen to road
+
+        // Tool colors
+        const TOOL_COLORS = {
+            frame: '#1e293b',
+            wheel: '#60a5fa',
+            seat: '#f59e0b',
+            pedals: '#fb7185'
+        };
+
+        // Simulation State
+        let sim = null;
+        let lastTime = 0;
+        let animId = null;
+
+        // Background props for parallax scrolling
+        const BG_PROPS = [];
+        for (let i = 0; i < 65; i++) {
+            BG_PROPS.push({
+                x: i * 260 + (Math.random() * 80 - 40),
+                type: ['house', 'tree', 'mailbox', 'bush', 'hydrant', 'bench'][i % 6],
+                scale: 0.85 + Math.random() * 0.3
+            });
+        }
+
+        // Resize Handler
+        function resize() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            width = rect.width;
+            height = rect.height;
+            dpr = window.devicePixelRatio || 1;
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            bpOriginX = width / 2;
+            bpOriginY = height - GROUND_OFFSET - 80;
+            if (mode === 'draw') renderDrawMode();
+        }
+        window.addEventListener('resize', resize);
+
+        // Pointer Helpers (Blueprint-relative coords so resizing preserves drawing)
+        function getPointerPos(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: clientX - rect.left - bpOriginX,
+                y: clientY - rect.top - bpOriginY
+            };
+        }
+
+        // Drawing Listeners
+        canvas.addEventListener('mousedown', startDraw);
+        canvas.addEventListener('mousemove', moveDraw);
+        window.addEventListener('mouseup', endDraw);
+
+        canvas.addEventListener('touchstart', (e) => { if (mode === 'draw') { e.preventDefault(); startDraw(e); } }, { passive: false });
+        canvas.addEventListener('touchmove', (e) => { if (mode === 'draw') { e.preventDefault(); moveDraw(e); } }, { passive: false });
+        window.addEventListener('touchend', endDraw);
+
+        function startDraw(e) {
+            if (mode !== 'draw') return;
+            isDrawing = true;
+            const p = getPointerPos(e);
+            currentStroke = {
+                tool: currentTool,
+                color: TOOL_COLORS[currentTool],
+                points: [p]
+            };
+            strokes.push(currentStroke);
+            renderDrawMode();
+        }
+
+        function moveDraw(e) {
+            if (!isDrawing || mode !== 'draw' || !currentStroke) return;
+            const p = getPointerPos(e);
+            const last = currentStroke.points[currentStroke.points.length - 1];
+            if (Math.hypot(p.x - last.x, p.y - last.y) > 4) {
+                currentStroke.points.push(p);
+                renderDrawMode();
+            }
+        }
+
+        function endDraw() {
+            if (!isDrawing) return;
+            isDrawing = false;
+            if (currentTool === 'pedals' && currentStroke && !pedalsFitInFrame(currentStroke)) {
+                strokes.pop();
+            }
+            pedalCenter = null;
+            currentStroke = null;
+            renderDrawMode();
+        }
+
+        // Tool Buttons
+        document.querySelectorAll('.tool-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tool-btn').forEach(b => {
+                    b.classList.remove('active', 'border-slate-900');
+                    b.classList.add('border-slate-300');
+                });
+                btn.classList.add('active', 'border-slate-900');
+                btn.classList.remove('border-slate-300');
+                currentTool = btn.dataset.tool;
+            });
+        });
+
+        btnUndo.addEventListener('click', () => {
+            strokes.pop();
+            renderDrawMode();
+        });
+
+        btnClear.addEventListener('click', () => {
+            strokes = [];
+            renderDrawMode();
+        });
+
+        // Preset Generator
+        function makeCirclePoints(cx, cy, r, steps = 20) {
+            const pts = [];
+            for (let i = 0; i <= steps; i++) {
+                const a = (i / steps) * Math.PI * 2;
+                pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+            }
+            return pts;
+        }
+
+        function makePolyPoints(cx, cy, r, sides, rotOffset = 0) {
+            const pts = [];
+            for (let i = 0; i <= sides; i++) {
+                const a = rotOffset + (i / sides) * Math.PI * 2;
+                pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+            }
+            return pts;
+        }
+
+        function loadPreset(type) {
+            strokes = [];
+            const add = (tool, pts) => strokes.push({ tool, color: TOOL_COLORS[tool], points: pts });
+
+            if (type === 'good') {
+                add('frame', [{x:-70,y:40},{x:-20,y:-15},{x:50,y:-15},{x:70,y:40}]);
+                add('frame', [{x:-20,y:-15},{x:-10,y:40},{x:-70,y:40}]);
+                add('frame', [{x:-10,y:40},{x:50,y:-15},{x:40,y:-45},{x:65,y:-48}]);
+                add('wheel', makeCirclePoints(-70, 40, 38));
+                add('wheel', makeCirclePoints(70, 40, 38));
+                add('seat', [{x:-40,y:-20},{x:-5,y:-20}]);
+                add('pedals', makeCirclePoints(-10, 40, 14, 10));
+            } else if (type === 'detached') {
+                add('frame', [{x:-60,y:-5},{x:55,y:-5},{x:45,y:-42},{x:68,y:-42}]);
+                add('frame', [{x:-20,y:-5},{x:-10,y:25}]);
+                // Wheels way far from frame!
+                add('wheel', makeCirclePoints(-105, 45, 36));
+                add('wheel', makeCirclePoints(110, 45, 36));
+                add('seat', [{x:-48,y:-12},{x:-12,y:-12}]);
+                add('pedals', makeCirclePoints(-10, 25, 12, 10));
+            } else if (type === 'square') {
+                add('frame', [{x:-70,y:40},{x:-20,y:-15},{x:50,y:-15},{x:70,y:40}]);
+                add('frame', [{x:-20,y:-15},{x:-10,y:40},{x:50,y:-15},{x:45,y:-42},{x:68,y:-42}]);
+                add('wheel', makePolyPoints(-70, 40, 42, 4, Math.PI / 4));
+                add('wheel', makePolyPoints(70, 40, 42, 4, Math.PI / 4));
+                add('seat', [{x:-40,y:-20},{x:-5,y:-20}]);
+                add('pedals', makeCirclePoints(-10, 40, 13, 10));
+            } else if (type === 'noseat') {
+                add('frame', [{x:-70,y:40},{x:-20,y:-15},{x:50,y:-15},{x:70,y:40}]);
+                add('frame', [{x:-20,y:-15},{x:-10,y:40},{x:50,y:-15},{x:45,y:-42},{x:68,y:-42}]);
+                add('wheel', makeCirclePoints(-70, 40, 38));
+                add('wheel', makeCirclePoints(70, 40, 38));
+                add('pedals', makeCirclePoints(-10, 40, 13, 10));
+            } else if (type === 'nopedals') {
+                add('frame', [{x:-70,y:40},{x:-20,y:-15},{x:50,y:-15},{x:70,y:40}]);
+                add('frame', [{x:-20,y:-15},{x:-10,y:40},{x:50,y:-15},{x:45,y:-42},{x:68,y:-42}]);
+                add('wheel', makeCirclePoints(-70, 40, 38));
+                add('wheel', makeCirclePoints(70, 40, 38));
+                add('seat', [{x:-40,y:-20},{x:-5,y:-20}]);
+            } else if (type === 'triangle') {
+                add('frame', [{x:-70,y:40},{x:-20,y:-15},{x:50,y:-15},{x:70,y:40}]);
+                add('frame', [{x:-20,y:-15},{x:-10,y:40},{x:50,y:-15},{x:45,y:-42},{x:68,y:-42}]);
+                add('wheel', makePolyPoints(-70, 40, 44, 3, -Math.PI / 2));
+                add('wheel', makePolyPoints(70, 40, 44, 3, -Math.PI / 2));
+                add('seat', [{x:-40,y:-20},{x:-5,y:-20}]);
+                add('pedals', makeCirclePoints(-10, 40, 13, 10));
+            }
+            renderDrawMode();
+        }
+
+        document.querySelectorAll('[data-preset]').forEach(btn => {
+            btn.addEventListener('click', () => loadPreset(btn.dataset.preset));
+        });
+
+        // --- Geometry Analysis ---
+        function getBounds(pts) {
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            for (const p of pts) {
+                if (p.x < minX) minX = p.x;
+                if (p.x > maxX) maxX = p.x;
+                if (p.y < minY) minY = p.y;
+                if (p.y > maxY) maxY = p.y;
+            }
+            return { minX, maxX, minY, maxY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, w: maxX - minX, h: maxY - minY };
+        }
+
+        function pedalsFitInFrame(pedalStroke) {
+            const frameStrokes = strokes.filter(s => s.tool === 'frame');
+            if (!frameStrokes.length || !pedalStroke.points.length) return false;
+            const framePoints = frameStrokes.flatMap(s => s.points);
+            const frame = getBounds(framePoints);
+            const pedal = getBounds(pedalStroke.points);
+            // Pedals are freehand: accept a rough loop when its center is in the
+            // frame, even if a few pixels of the stroke overshoot the tubing.
+            const tolerance = 18;
+            const centerInside = pedal.cx >= frame.minX - tolerance &&
+                pedal.cx <= frame.maxX + tolerance &&
+                pedal.cy >= frame.minY - tolerance &&
+                pedal.cy <= frame.maxY + tolerance;
+            const insideCount = pedalStroke.points.filter(p =>
+                p.x >= frame.minX - tolerance && p.x <= frame.maxX + tolerance &&
+                p.y >= frame.minY - tolerance && p.y <= frame.maxY + tolerance
+            ).length;
+            return centerInside && insideCount / pedalStroke.points.length >= 0.6;
+        }
+
+        function distPointToSeg(px, py, x1, y1, x2, y2) {
+            const dx = x2 - x1, dy = y2 - y1;
+            const lenSq = dx * dx + dy * dy;
+            if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+            let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+            t = Math.max(0, Math.min(1, t));
+            return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+        }
+
+        function isPointNearStrokes(px, py, targetStrokes, threshold = 22) {
+            for (const s of targetStrokes) {
+                for (let i = 0; i < s.points.length - 1; i++) {
+                    const a = s.points[i], b = s.points[i + 1];
+                    if (distPointToSeg(px, py, a.x, a.y, b.x, b.y) <= threshold) return true;
+                }
+            }
+            return false;
+        }
+
+        // Measure how bumpy/square/triangular a wheel is
+        // Distance from the wheel center to the closest point on any stroke edge.
+        // For a regular polygon this is the apothem (inradius): a square measures
+        // 0.707r, a triangle 0.5r, while a circle stays ~equal to r.
+        function polygonInradius(pts, cx, cy) {
+            let m = Infinity;
+            for (let i = 0; i < pts.length - 1; i++) {
+                const a = pts[i], b = pts[i + 1];
+                const dx = b.x - a.x, dy = b.y - a.y;
+                const lenSq = dx * dx + dy * dy;
+                if (lenSq < 1e-6) continue;
+                let t = ((cx - a.x) * dx + (cy - a.y) * dy) / lenSq;
+                t = Math.max(0, Math.min(1, t));
+                const d = Math.hypot(a.x + t * dx - cx, a.y + t * dy - cy);
+                if (d < m) m = d;
+            }
+            return m;
+        }
+
+        function analyzeWheelShape(pts, cx, cy) {
+            if (pts.length < 4) return { shape: 'blob', bumpiness: 0.5, radius: 30, bottomExtent: 30 };
+            let sumR = 0, minR = Infinity, maxR = -Infinity;
+            let bottomExtent = 0;
+            for (const p of pts) {
+                const r = Math.hypot(p.x - cx, p.y - cy);
+                sumR += r;
+                if (r < minR) minR = r;
+                if (r > maxR) maxR = r;
+                bottomExtent = Math.max(bottomExtent, p.y - cy);
+            }
+            // Vertex radius alone cannot detect a *regular* polygon (all vertices
+            // sit at exactly r), so also measure how far the flat edges cut in.
+            const inR = polygonInradius(pts, cx, cy);
+            if (inR < minR) minR = inR;
+            const avgR = sumR / pts.length;
+            const variance = (maxR - minR) / (avgR || 1);
+            let shape = 'round';
+            if (variance > 0.42) shape = 'triangle';
+            else if (variance > 0.22) shape = 'square';
+            return { shape, bumpiness: Math.min(1, variance), radius: Math.max(18, Math.min(58, avgR)), bottomExtent };
+        }
+
+        function analyzeBike() {
+            const frameStrokes = strokes.filter(s => s.tool === 'frame');
+            const wheelStrokes = strokes.filter(s => s.tool === 'wheel');
+            const seatStrokes = strokes.filter(s => s.tool === 'seat');
+            const pedalStrokes = strokes.filter(s => s.tool === 'pedals');
+
+            const wheels = wheelStrokes.map(s => {
+                const b = getBounds(s.points);
+                const info = analyzeWheelShape(s.points, b.cx, b.cy);
+                const attached = frameStrokes.length > 0 && isPointNearStrokes(b.cx, b.cy, frameStrokes, info.radius * 0.72 + 12);
+                return {
+                    stroke: s,
+                    cx: b.cx, cy: b.cy,
+                    radius: info.radius,
+                    bottomExtent: Math.max(10, info.bottomExtent),
+                    shape: info.shape,
+                    bumpiness: info.bumpiness,
+                    attached,
+                    // Local simulation state
+                    simX: 0, simY: 0, vx: 0, vy: 0, angle: 0, detached: false
+                };
+            });
+
+            const hasFrame = frameStrokes.length > 0;
+            const hasSeat = seatStrokes.length > 0;
+            const hasPedals = pedalStrokes.length > 0;
+            const numWheels = wheels.length;
+            const detachedWheels = wheels.filter(w => !w.attached);
+            const bumpyWheel = wheels.find(w => w.shape === 'square' || w.shape === 'triangle');
+
+            // Decide the funny scenario!
+            let scenario = 'good';
+            let num = '#16';
+            let label = 'no notes';
+
+            if (!hasFrame && numWheels === 0) {
+                scenario = 'empty';
+                num = '#0';
+                label = 'you forgot the whole bike';
+            } else if (numWheels === 0) {
+                scenario = 'nowheels';
+                num = '#41';
+                label = 'no wheels at all';
+            } else if (!hasFrame && numWheels >= 2) {
+                scenario = 'donuts';
+                num = '#74';
+                label = 'just two donuts';
+            } else if (detachedWheels.length > 0) {
+                scenario = 'detached';
+                num = '#7';
+                label = 'wheels not attached';
+            } else if (!hasSeat) {
+                scenario = 'noseat';
+                num = '#54';
+                label = 'forgot the seat';
+            } else if (!hasPedals) {
+                scenario = 'nopedals';
+                num = '#32';
+                label = 'forgot the pedals';
+            } else if (numWheels === 1) {
+                scenario = 'unicycle';
+                num = '#19';
+                label = 'accidental unicycle';
+            } else if (bumpyWheel && bumpyWheel.shape === 'triangle') {
+                scenario = 'triangle';
+                num = '#23';
+                label = 'triangle wheels';
+            } else if (bumpyWheel && bumpyWheel.shape === 'square') {
+                scenario = 'square';
+                num = '#72';
+                label = 'square wheels';
+            }
+
+            // Compute seat & pedal anchor points for rider
+            let seatPos = { x: -22, y: -22 };
+            if (hasSeat) {
+                const sb = getBounds(seatStrokes[0].points);
+                seatPos = { x: sb.cx, y: sb.cy - 6 };
+            }
+            let pedalPos = { x: -8, y: 36 };
+            let pedalRadius = 10;
+            if (hasPedals) {
+                const pb = getBounds(pedalStrokes[0].points);
+                pedalPos = { x: pb.cx, y: pb.cy };
+                pedalRadius = Math.max(5, Math.max(...pedalStrokes[0].points.map(p => Math.hypot(p.x - pb.cx, p.y - pb.cy))));
+            }
+
+            const wheelDiameter = wheels.length
+                ? wheels.reduce((sum, w) => sum + w.radius * 2, 0) / wheels.length
+                : 0;
+            const pedalDiameter = pedalRadius * 2;
+            const gearRatio = hasPedals && wheelDiameter > 0 ? wheelDiameter / pedalDiameter : 0;
+            const strokeLength = (stroke) => stroke.points.slice(1).reduce((sum, p, i) => {
+                const prev = stroke.points[i];
+                return sum + Math.hypot(p.x - prev.x, p.y - prev.y);
+            }, 0);
+            const frameMass = frameStrokes.reduce((sum, s) => sum + strokeLength(s) * 0.028, 0);
+            const wheelMass = wheels.reduce((sum, w) => sum + w.radius * w.radius * 0.0022, 0);
+            const partWeightKg = 72 + frameMass + wheelMass + (hasSeat ? 1.8 : 0) + (hasPedals ? 0.8 : 0);
+            const structurallySound = hasFrame && wheels.length === 2 && wheels.every(w => w.attached);
+
+            return {
+                frameStrokes, wheelStrokes, seatStrokes, pedalStrokes,
+                wheels, hasFrame, hasSeat, hasPedals,
+                seatPos, pedalPos, pedalDiameter, wheelDiameter, gearRatio,
+                partWeightKg, structurallySound, scenario, num, label
+            };
+        }
+
+        // --- Rendering Helpers ---
+        function drawBackground(cameraX) {
+            // Sky
+            ctx.fillStyle = '#fffdf7';
+            ctx.fillRect(0, 0, width, height);
+
+            const groundY = height - GROUND_OFFSET;
+
+            // Parallax neighborhood doodles
+            ctx.save();
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 2.5;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            const scrollX = cameraX * 0.65;
+
+            for (const prop of BG_PROPS) {
+                const px = prop.x - scrollX;
+                if (px < -200 || px > width + 200) continue;
+                ctx.save();
+                ctx.translate(px, groundY);
+                ctx.scale(prop.scale, prop.scale);
+
+                if (prop.type === 'house') {
+                    ctx.strokeRect(-45, -75, 90, 75);
+                    ctx.beginPath(); ctx.moveTo(-55, -75); ctx.lineTo(0, -115); ctx.lineTo(55, -75); ctx.stroke();
+                    ctx.strokeRect(-14, -38, 28, 38);
+                    ctx.strokeRect(18, -58, 18, 18);
+                } else if (prop.type === 'tree') {
+                    ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-4, -55); ctx.moveTo(6, 0); ctx.lineTo(4, -55); ctx.stroke();
+                    ctx.beginPath(); ctx.arc(0, -82, 34, 0, Math.PI * 2); ctx.stroke();
+                } else if (prop.type === 'mailbox') {
+                    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -45); ctx.stroke();
+                    ctx.strokeRect(-16, -62, 32, 18);
+                } else if (prop.type === 'bush') {
+                    ctx.beginPath(); ctx.arc(-18, -14, 18, Math.PI, 0); ctx.arc(4, -22, 24, Math.PI, 0); ctx.arc(24, -12, 15, Math.PI, 0); ctx.stroke();
+                } else if (prop.type === 'hydrant') {
+                    ctx.strokeRect(-9, -30, 18, 30);
+                    ctx.beginPath(); ctx.arc(0, -30, 9, Math.PI, 0); ctx.stroke();
+                } else if (prop.type === 'bench') {
+                    ctx.strokeRect(-30, -24, 60, 12);
+                    ctx.beginPath(); ctx.moveTo(-24, -12); ctx.lineTo(-24, 0); ctx.moveTo(24, -12); ctx.lineTo(24, 0); ctx.stroke();
+                }
+                ctx.restore();
+            }
+            ctx.restore();
+
+            // Distance markers along ground
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = 'bold 12px Inter';
+            ctx.textAlign = 'center';
+            for (let m = 0; m <= 100; m += 10) {
+                const mx = width * 0.3 + m * 80 - cameraX;
+                if (mx < -50 || mx > width + 50) continue;
+                ctx.beginPath();
+                ctx.moveTo(mx, groundY);
+                ctx.lineTo(mx, groundY + 12);
+                ctx.strokeStyle = '#94a3b8';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.fillText(m + 'm', mx, groundY + 26);
+
+                if (m === 100) {
+                    // Checkered finish flag!
+                    ctx.strokeStyle = '#0f172a';
+                    ctx.lineWidth = 4;
+                    ctx.beginPath();
+                    ctx.moveTo(mx, groundY);
+                    ctx.lineTo(mx, groundY - 110);
+                    ctx.stroke();
+                    ctx.fillStyle = '#10b981';
+                    ctx.fillRect(mx, groundY - 110, 44, 28);
+                    ctx.fillStyle = '#fff';
+                    ctx.font = 'bold 11px Fredoka';
+                    ctx.fillText('100m', mx + 22, groundY - 92);
+                }
+            }
+
+            // Ground line
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.moveTo(0, groundY);
+            ctx.lineTo(width, groundY);
+            ctx.stroke();
+        }
+
+        function drawStroke(s, ox = 0, oy = 0, rot = 0, fillWheel = true, g = ctx) {
+            if (!s.points || s.points.length === 0) return;
+            g.save();
+            g.translate(ox, oy);
+            g.rotate(rot);
+            g.lineCap = 'round';
+            g.lineJoin = 'round';
+
+            if (s.tool === 'wheel' && fillWheel && s.points.length > 3) {
+                g.beginPath();
+                g.moveTo(s.points[0].x, s.points[0].y);
+                for (let i = 1; i < s.points.length; i++) g.lineTo(s.points[i].x, s.points[i].y);
+                g.closePath();
+                g.fillStyle = s.color;
+                g.fill();
+                g.lineWidth = 4;
+                g.strokeStyle = '#0f172a';
+                g.stroke();
+            } else {
+                g.beginPath();
+                g.moveTo(s.points[0].x, s.points[0].y);
+                for (let i = 1; i < s.points.length; i++) g.lineTo(s.points[i].x, s.points[i].y);
+                g.lineWidth = s.tool === 'seat' ? 10 : (s.tool === 'pedals' ? 5 : 6);
+                g.strokeStyle = s.tool === 'frame' ? '#0f172a' : s.color;
+                g.stroke();
+                if (s.tool === 'seat' || s.tool === 'pedals') {
+                    g.lineWidth = s.tool === 'seat' ? 13 : 8;
+                    g.strokeStyle = '#0f172a';
+                    g.globalCompositeOperation = 'destination-over';
+                    g.stroke();
+                }
+            }
+            g.restore();
+        }
+
+        function drawBlueprintOverlay() {
+            const groundY = height - GROUND_OFFSET;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.08)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([6, 6]);
+            // Subtle bike silhouette guide
+            ctx.beginPath(); ctx.arc(bpOriginX - 70, bpOriginY + 40, 38, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc(bpOriginX + 70, bpOriginY + 40, 38, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(bpOriginX - 70, bpOriginY + 40);
+            ctx.lineTo(bpOriginX - 20, bpOriginY - 15);
+            ctx.lineTo(bpOriginX + 50, bpOriginY - 15);
+            ctx.lineTo(bpOriginX + 70, bpOriginY + 40);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+        }
+
+        // Draw our goofy cartoon rider!
+        function drawRider(rx, ry, angle, pedalPhase, modeState) {
+            ctx.save();
+            ctx.translate(rx, ry);
+            ctx.rotate(angle);
+
+            const hipX = -18, hipY = -26;
+            const shoulderX = -6, shoulderY = -72;
+            const handX = 44, handY = -44;
+
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            // Helper for limb
+            const drawLimb = (x1, y1, x2, y2, w, color) => {
+                ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+                ctx.lineWidth = w + 5; ctx.strokeStyle = '#0f172a'; ctx.stroke();
+                ctx.lineWidth = w; ctx.strokeStyle = color; ctx.stroke();
+            };
+
+            // Both legs follow the crank arms, but on opposite pedals: when one
+            // foot goes up the other goes down, like a real bike.
+            const legPose = (phase) => {
+                let fx = -8 + Math.cos(phase) * 14;
+                let fy = 34 + Math.sin(phase) * 14;
+                if (modeState === 'flail') {
+                    fx = -4 + Math.sin(phase * 3) * 28;
+                    fy = 18 + Math.cos(phase * 3) * 22;
+                } else if (modeState === 'run') {
+                    fx = Math.sin(phase * 2) * 26;
+                    fy = 48;
+                }
+                return {
+                    footX: fx, footY: fy,
+                    kneeX: (hipX + fx) / 2 + 18,
+                    kneeY: (hipY + fy) / 2 - 10
+                };
+            };
+            const legB = legPose(pedalPhase + Math.PI); // far leg — opposite crank
+            const legF = legPose(pedalPhase);
+
+            // Back leg
+            drawLimb(hipX, hipY, legB.kneeX - 4, legB.kneeY, 10, '#f6ad55');
+            drawLimb(legB.kneeX - 4, legB.kneeY, legB.footX - 4, legB.footY, 9, '#f6ad55');
+
+            // Torso
+            drawLimb(hipX, hipY, shoulderX, shoulderY, 20, '#fbbf24');
+
+            // Front leg
+            drawLimb(hipX, hipY, legF.kneeX + 4, legF.kneeY + 2, 10, '#fbbf24');
+            drawLimb(legF.kneeX + 4, legF.kneeY + 2, legF.footX + 4, legF.footY + 2, 9, '#fbbf24');
+
+            // Arm
+            drawLimb(shoulderX + 4, shoulderY + 6, (shoulderX + handX) / 2, shoulderY + 22, 9, '#fbbf24');
+            drawLimb((shoulderX + handX) / 2, shoulderY + 22, handX, handY, 9, '#fbbf24');
+
+            // Head (long funny nose like the video!)
+            ctx.save();
+            ctx.translate(shoulderX + 4, shoulderY - 22);
+            ctx.fillStyle = '#fbbf24';
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(-14, -22);
+            ctx.lineTo(14, -18);
+            ctx.lineTo(36, 2); // Big pointy nose!
+            ctx.lineTo(12, 8);
+            ctx.lineTo(10, 22);
+            ctx.lineTo(-16, 20);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Spiky hair
+            ctx.beginPath();
+            ctx.moveTo(-14, -22);
+            ctx.lineTo(-18, -32); ctx.lineTo(-8, -26);
+            ctx.lineTo(-2, -36); ctx.lineTo(4, -24);
+            ctx.lineTo(14, -32); ctx.lineTo(12, -20);
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // Sunglasses
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(-4, -14, 16, 8);
+            ctx.restore();
+
+            ctx.restore();
+        }
+
+        function renderDrawMode() {
+            drawBackground(0);
+            drawBlueprintOverlay();
+
+            // Draw existing strokes at blueprint origin
+            for (const s of strokes) {
+                if (s.tool === 'wheel') {
+                    drawStroke(s, bpOriginX, bpOriginY, 0, true);
+                }
+            }
+            for (const s of strokes) {
+                if (s.tool === 'frame') drawStroke(s, bpOriginX, bpOriginY, 0, false);
+            }
+            for (const s of strokes) {
+                if (s.tool === 'seat' || s.tool === 'pedals') drawStroke(s, bpOriginX, bpOriginY, 0, false);
+            }
+        }
+
+        // --- Simulation Engine ---
+        function startSimulation() {
+            mode = 'sim';
+            const data = analyzeBike();
+            const groundY = height - GROUND_OFFSET;
+
+            // Initialize simulation state
+            sim = {
+                data,
+                t: 0,
+                bikeX: width * 0.3,
+                bikeY: groundY - 78,
+                bikeVX: 0,
+                bikeVY: 0,
+                suspensionVY: 0,
+                bikeAngle: 0,
+                bikeVAngle: 0,
+                riderX: width * 0.3,
+                riderY: groundY - 78,
+                riderVX: 0,
+                riderVY: 0,
+                riderAngle: 0,
+                riderVAngle: 0,
+                riderMode: 'pedal',
+                wheelAngle: 0,
+                pedalPhase: 0,
+                speedKmh: 0,
+                humanRPM: 0,
+                wheelRPM: 0,
+                stallTime: 0,
+                stopped: false,
+                timeScale: 1,
+                cameraX: 0,
+                crashed: false,
+                won: false,
+                dust: [],
+                bikeWheels: data.wheels.filter(w => w.attached),
+                freeWheels: data.wheels.filter(w => !w.attached).map(w => ({
+                    ...w,
+                    x: width * 0.3 + w.cx,
+                    y: groundY - 78 + w.cy,
+                    vx: 0,
+                    vy: 0,
+                    angle: 0
+                })),
+                // Detachable wheel states
+                detachedWheels: data.wheels.map(w => ({
+                    ...w,
+                    x: width * 0.3 + w.cx,
+                    y: groundY - 78 + w.cy,
+                    vx: 0,
+                    vy: 0,
+                    angle: 0
+                }))
+            };
+
+            // UI toggles
+            drawToolbar.classList.add('hidden');
+            presetPanel.classList.add('hidden');
+            drawHint.classList.add('hidden');
+            btnRide.classList.add('hidden');
+            btnEdit.classList.remove('hidden');
+            btnRetry.classList.remove('hidden');
+            hudBar.classList.remove('hidden');
+            speedometer.classList.remove('hidden');
+            rideMetrics.classList.remove('hidden');
+            speedCtrl.classList.remove('hidden');
+            speedCtrl.classList.add('flex');
+            // No teaser banner during the ride — it appears only with the result.
+            verdictBanner.classList.add('hidden');
+            subtitleText.textContent = data.gearRatio
+                ? `Testing your geometry — gear ratio ${data.gearRatio.toFixed(2)}×`
+                : 'Testing the geometry you drew...';
+
+            lastTime = performance.now();
+            if (animId) cancelAnimationFrame(animId);
+            animId = requestAnimationFrame(simLoop);
+        }
+
+        function spawnDust(x, y) {
+            for (let i = 0; i < 3; i++) {
+                sim.dust.push({
+                    x: x + (Math.random() * 20 - 10),
+                    y: y - Math.random() * 10,
+                    vx: -40 - Math.random() * 40,
+                    vy: -20 - Math.random() * 30,
+                    r: 6 + Math.random() * 10,
+                    alpha: 0.7
+                });
+            }
+        }
+
+        function finishRide(completed, meters) {
+            if (sim.stopped) return;
+            sim.stopped = true;
+            verdictBanner.classList.remove('hidden');
+            if (completed) {
+                verdictNum.textContent = sim.t.toFixed(2) + 's';
+                verdictText.textContent = '100 m completed!';
+                verdictText.className = 'font-display font-semibold text-lg text-emerald-500 mt-1';
+                subtitleText.textContent = 'Ride complete — try editing the bike and beat the time.';
+            } else {
+                verdictNum.textContent = meters.toFixed(1) + 'm';
+                verdictText.textContent = 'final distance';
+                verdictText.className = 'font-display font-semibold text-lg text-rose-500 mt-1';
+                subtitleText.textContent = 'The bike stopped — edit it and try again.';
+            }
+        }
+
+        /**
+         * Lowest point (below the hub) of a wheel at rotation angle `ang`.
+         * Rotates every drawn point about the hub and takes the max y, so a
+         * square measures r at corner-down and r*cos(45deg) at flat-down.
+         */
+        function rotatingBottomExtent(w, ang) {
+            if (!w.stroke || !w.stroke.points.length) return w.bottomExtent;
+            const s = Math.sin(ang), c = Math.cos(ang);
+            let m = -Infinity;
+            for (const p of w.stroke.points) {
+                const rx = p.x - w.cx, ry = p.y - w.cy;
+                const y = rx * s + ry * c;
+                if (y > m) m = y;
+            }
+            return m;
+        }
+
+        function simLoop(now) {
+            if (mode !== 'sim') return;
+            const dt = Math.min(0.04, (now - lastTime) / 1000);
+            lastTime = now;
+            // Simulation speed multiplier: run N physics sub-steps per frame so
+            // the ride plays out N times faster without breaking the physics.
+            const steps = Math.max(1, Math.min(10, sim.timeScale || 1));
+            for (let i = 0; i < steps && !sim.stopped; i++) stepSim(dt);
+            simLoopRender();
+        }
+
+        function stepSim(dt) {
+            sim.t += dt;
+
+            const groundY = height - GROUND_OFFSET;
+            const data = sim.data;
+            const wheels = sim.bikeWheels;
+            const hasRideableFrame = data.structurallySound;
+            const wheelRadius = wheels.length ? Math.max(...wheels.map(w => w.radius)) : 28;
+            // Instantaneous support height: the frame rests on whatever each
+            // rotating wheel's true lowest point is right now, so square/triangle
+            // wheels ride corner-to-flat and bob instead of sinking in.
+            const roughness = wheels.length ? Math.max(...wheels.map(w => w.bumpiness)) : 1;
+            let supportHeight = wheels.length
+                ? Math.max(...wheels.map(w => w.cy + rotatingBottomExtent(w, sim.wheelAngle)))
+                : 60;
+
+            // Raw-part physics: every force comes from the geometry and parts drawn.
+            // No preset/scenario decides how the bike behaves.
+            const massKg = data.partWeightKg;
+            const speedMS = Math.max(0.18, sim.bikeVX / 80);
+            const rollingCoeff = wheels.length ? 0.006 + roughness * 0.035 : 0.12;
+            const dragForce = 0.5 * 1.225 * 0.60 * speedMS * speedMS;
+            const rollingForce = massKg * 9.81 * rollingCoeff;
+            const gearRatio = Math.max(0.35, data.gearRatio || 0.35);
+            // Realistic rider: power pulses on each pedal downstroke and fades with
+            // fatigue, so speed climbs and settles instead of rising forever.
+            const fatigue = Math.max(0.55, 1 - sim.t * 0.010);
+            const strokePulse = data.hasPedals && hasRideableFrame
+                ? 0.5 + 0.5 * Math.max(0, Math.sin(sim.pedalPhase))
+                : 1;
+            const humanPower = data.hasPedals && hasRideableFrame
+                ? 185 * fatigue * strokePulse
+                : 0;
+            const driveForce = humanPower > 0 ? (humanPower * 0.95) / speedMS : 0;
+            const traction = wheels.length >= 2 ? 0.38 * massKg * 9.81 : 0.08 * massKg * 9.81;
+            const netForce = Math.max(-rollingForce - dragForce, Math.min(traction, driveForce - rollingForce - dragForce));
+
+            sim.bikeVX = Math.max(0, Math.min(640, sim.bikeVX + (netForce / massKg) * 80 * dt));
+            sim.bikeX += sim.bikeVX * dt;
+            sim.wheelAngle += (sim.bikeVX / Math.max(18, wheelRadius)) * dt;
+
+            // Bump impacts: when a corner/edge of a bumpy wheel slams down it is a
+            // real collision — the vertical jolt is paid for with forward momentum,
+            // so bumpy rides visibly shed speed instead of rolling through freely.
+            const supportNow = wheels.length
+                ? Math.max(...wheels.map(w => w.cy + rotatingBottomExtent(w, sim.wheelAngle)))
+                : 60;
+            const impactRate = Math.max(0, supportNow - supportHeight) / Math.max(dt, 1e-4);
+            if (impactRate > 80 && roughness > 0.12 && sim.bikeVX > 30) {
+                const loss = Math.min(0.12, (impactRate / 1000) * (0.25 + roughness));
+                sim.bikeVX *= 1 - loss;
+                sim.suspensionVY -= Math.min(150, impactRate * 0.12);
+                if (Math.random() < 0.6) spawnDust(sim.bikeX, groundY);
+            }
+            supportHeight = supportNow;
+
+            // Wheel shape becomes a rolling-height disturbance. Round wheels are smooth;
+            // square/triangular hand-drawn wheels feed visible vibration into the chassis.
+            const shapeWave = wheels.length
+                ? Math.sin(sim.wheelAngle * (roughness > 0.55 ? 3 : 2)) * roughness * 15
+                : 0;
+            const geometryWobble = !data.hasFrame ? 0.55 : (wheels.length < 2 ? 0.34 : 0.06);
+            const targetAngle = geometryWobble * Math.sin(sim.t * (4 + roughness * 5)) + shapeWave * 0.002;
+            sim.bikeVAngle += (targetAngle - sim.bikeAngle) * 5.5 * dt;
+            sim.bikeVAngle *= Math.pow(0.82, dt * 60);
+            sim.bikeAngle += sim.bikeVAngle * dt;
+
+            // Linked wheels support the frame. An unsupported frame falls under gravity.
+            if (data.structurallySound) {
+                const contactY = groundY - supportHeight;
+                const springForce = (contactY - sim.bikeY) * 115 - sim.suspensionVY * 15;
+                sim.suspensionVY += springForce * dt;
+                sim.suspensionVY *= Math.pow(0.82, dt * 60);
+                sim.bikeY += sim.suspensionVY * dt;
+                sim.bikeVY = sim.suspensionVY;
+                // Hard no-penetration clamp: the frame can never sit lower than
+                // the wheels' current geometry allows (corners never dig in).
+                if (sim.bikeY > contactY) {
+                    sim.bikeY = contactY;
+                    if (sim.suspensionVY > 0) sim.suspensionVY = 0;
+                }
+            } else {
+                sim.bikeVY += 620 * dt;
+                sim.bikeY += sim.bikeVY * dt;
+                if (sim.bikeY > groundY - 30) {
+                    sim.bikeY = groundY - 30;
+                    sim.bikeVY *= -0.25;
+                    sim.bikeVAngle *= 0.82;
+                }
+            }
+
+            // Any wheel not linked to the frame is its own gravity-driven body.
+            for (const w of sim.freeWheels) {
+                w.vy += 620 * dt;
+                w.x += w.vx * dt;
+                w.y += w.vy * dt;
+                w.angle += (w.vx / Math.max(18, w.radius)) * dt;
+                const wExt = rotatingBottomExtent(w, w.angle);
+                if (w.y > groundY - wExt) {
+                    w.y = groundY - wExt;
+                    w.vy *= -0.38;
+                    w.vx *= 0.96;
+                }
+            }
+
+            // The rider is coupled to the seat only when a seat was actually drawn.
+            if (data.hasSeat && hasRideableFrame) {
+                // drawRider's local hip is (-18, -26), so place its origin
+                // from the actual seat center rather than the bike origin.
+                sim.riderX = sim.bikeX + data.seatPos.x + 18;
+                sim.riderY = sim.bikeY + data.seatPos.y + 26;
+                sim.riderAngle = sim.bikeAngle;
+                sim.riderMode = 'pedal';
+            } else {
+                sim.riderMode = data.hasPedals ? 'flail' : 'run';
+                sim.riderVY += 640 * dt;
+                sim.riderX += (sim.bikeVX * 0.98) * dt;
+                sim.riderY += sim.riderVY * dt;
+                sim.riderAngle += (data.hasFrame ? 1.8 : 4.5) * dt;
+                if (sim.riderY > groundY - 12) {
+                    sim.riderY = groundY - 12;
+                    sim.riderVY = 0;
+                    sim.riderAngle *= 0.96;
+                }
+                // A rider sliding/tumbling down the road scrapes the ground and
+                // drags on the bike as well — no free rides without a seat.
+                if (sim.riderY >= groundY - 13) {
+                    sim.bikeVX *= Math.pow(0.72, dt);
+                }
+            }
+
+            sim.pedalPhase += data.hasPedals
+                ? (sim.bikeVX / Math.max(18, wheelRadius)) * gearRatio * dt
+                : 0;
+            sim.speedKmh = Math.max(0, Math.abs(sim.bikeVX) / 80 * 3.6);
+            sim.wheelRPM = wheels.length
+                ? Math.abs(sim.bikeVX) / (2 * Math.PI * Math.max(18, wheelRadius)) * 60
+                : 0;
+            sim.humanRPM = data.hasPedals && hasRideableFrame ? sim.wheelRPM * gearRatio : 0;
+
+            // Distance & Camera
+            const meters = Math.max(0, (sim.bikeX - width * 0.3) / 80);
+            const targetCam = Math.max(0, sim.bikeX - width * 0.35);
+            sim.cameraX += (targetCam - sim.cameraX) * 0.1;
+            distanceLabel.textContent = Math.min(100, meters).toFixed(1) + ' m';
+            progressFill.style.width = Math.min(100, meters) + '%';
+            speedValue.textContent = sim.speedKmh.toFixed(1);
+            stopwatchValue.textContent = sim.t.toFixed(2);
+            humanRpmValue.textContent = Math.round(sim.humanRPM);
+            wheelRpmValue.textContent = Math.round(sim.wheelRPM);
+
+            if (meters >= 100 && !sim.won) {
+                sim.won = true;
+                finishRide(true, meters);
+            } else if (sim.speedKmh < 0.25 && sim.t > 1.2) {
+                sim.stallTime += dt;
+                if (sim.stallTime >= 1.5) finishRide(false, meters);
+            } else {
+                sim.stallTime = 0;
+            }
+
+            for (let i = sim.dust.length - 1; i >= 0; i--) {
+                const d = sim.dust[i];
+                d.x += d.vx * dt; d.y += d.vy * dt;
+                d.r += 15 * dt; d.alpha -= 1.2 * dt;
+                if (d.alpha <= 0) sim.dust.splice(i, 1);
+            }
+            if (sim.bikeVX > 25 && Math.random() < roughness * 0.08) spawnDust(sim.bikeX, groundY);
+        }
+
+        function simLoopRender() {
+            const wheels = sim.bikeWheels;
+            const data = sim.data;
+
+            drawBackground(sim.cameraX);
+            for (const d of sim.dust) {
+                ctx.save();
+                ctx.fillStyle = `rgba(203, 213, 225, ${d.alpha})`;
+                ctx.beginPath();
+                ctx.arc(d.x - sim.cameraX, d.y, d.r, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            for (const w of sim.freeWheels) {
+                ctx.save();
+                ctx.translate(w.x - sim.cameraX, w.y);
+                ctx.rotate(w.angle);
+                drawStroke(w.stroke, -w.cx, -w.cy, 0, true);
+                ctx.restore();
+            }
+
+            ctx.save();
+            ctx.translate(sim.bikeX - sim.cameraX, sim.bikeY);
+            ctx.rotate(sim.bikeAngle);
+            for (const w of wheels) {
+                ctx.save();
+                ctx.translate(w.cx, w.cy);
+                ctx.rotate(sim.wheelAngle);
+                drawStroke(w.stroke, -w.cx, -w.cy, 0, true);
+                ctx.restore();
+            }
+            for (const s of data.frameStrokes) drawStroke(s, 0, 0, 0, false);
+            for (const s of data.seatStrokes) drawStroke(s, 0, 0, 0, false);
+            for (const s of data.pedalStrokes) drawStroke(s, 0, 0, 0, false);
+            ctx.restore();
+
+            drawRider(sim.riderX - sim.cameraX, sim.riderY, sim.riderAngle, sim.pedalPhase, sim.riderMode);
+            if (!sim.stopped) animId = requestAnimationFrame(simLoop);
+        }
+
+        function backToDraw() {
+            mode = 'draw';
+            if (animId) cancelAnimationFrame(animId);
+            drawToolbar.classList.remove('hidden');
+            presetPanel.classList.remove('hidden');
+            drawHint.classList.remove('hidden');
+            btnRide.classList.remove('hidden');
+            btnEdit.classList.add('hidden');
+            btnRetry.classList.add('hidden');
+            hudBar.classList.add('hidden');
+            speedometer.classList.add('hidden');
+            rideMetrics.classList.add('hidden');
+            verdictBanner.classList.add('hidden');
+            speedCtrl.classList.add('hidden');
+            speedCtrl.classList.remove('flex');
+            subtitleText.textContent = 'Sketch a bike & try to ride 100m';
+            renderDrawMode();
+        }
+
+        btnRide.addEventListener('click', startSimulation);
+        btnRetry.addEventListener('click', startSimulation);
+        btnEdit.addEventListener('click', backToDraw);
+
+        // Simulation speed buttons
+        const speedCtrl = document.getElementById('speed-ctrl');
+        document.querySelectorAll('.speed-btn').forEach(b => {
+            b.addEventListener('click', () => {
+                sim.timeScale = +b.dataset.speed;
+                document.querySelectorAll('.speed-btn').forEach(x => x.classList.remove('active-speed'));
+                b.classList.add('active-speed');
+            });
+        });
+
+        // --- Bike PNG export / import -------------------------------------
+        const btnExport = document.getElementById('btn-export');
+        const btnImport = document.getElementById('btn-import');
+        const fileImport = document.getElementById('file-import');
+        const BIKE_MARKER = '<!--BIKE:';
+
+        function serializeBike() {
+            return JSON.stringify({
+                app: 'draw-a-bike',
+                version: 1,
+                strokes: strokes.map(s => ({ tool: s.tool, color: s.color, points: s.points }))
+            });
+        }
+
+        btnExport.addEventListener('click', () => {
+            if (!strokes.length) {
+                subtitleText.textContent = 'Draw something first — then export it!';
+                setTimeout(() => { if (mode === 'draw') subtitleText.textContent = 'Sketch a bike & try to ride 100m'; }, 2500);
+                return;
+            }
+            // Render the bike onto its own canvas, tightly cropped.
+            const b = getBounds(strokes.flatMap(s => s.points));
+            const pad = 48;
+            const ec = document.createElement('canvas');
+            ec.width = Math.ceil(b.w) + pad * 2;
+            ec.height = Math.ceil(b.h) + pad * 2;
+            const g = ec.getContext('2d');
+            g.fillStyle = '#fffdf7';
+            g.fillRect(0, 0, ec.width, ec.height);
+            const ox = pad - b.minX, oy = pad - b.minY;
+            for (const tool of ['wheel', 'frame', 'seat', 'pedals']) {
+                for (const s of strokes) if (s.tool === tool) drawStroke(s, ox, oy, 0, true, g);
+            }
+            ec.toBlob((blob) => {
+                blob.arrayBuffer().then((buf) => {
+                    // Hide the vector data inside an HTML comment after the PNG
+                    // data — every image viewer still shows a normal picture,
+                    // but importing the file rebuilds the editable bike.
+                    const payload = BIKE_MARKER + btoa(unescape(encodeURIComponent(serializeBike()))) + '-->';
+                    const tail = new TextEncoder().encode('\n' + payload);
+                    const out = new Uint8Array(buf.byteLength + tail.length);
+                    out.set(new Uint8Array(buf), 0);
+                    out.set(tail, buf.byteLength);
+                    const url = URL.createObjectURL(new Blob([out], { type: 'image/png' }));
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'my-bike.png';
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 3000);
+                });
+            });
+        });
+
+        btnImport.addEventListener('click', () => fileImport.click());
+
+        fileImport.addEventListener('change', () => {
+            const f = fileImport.files && fileImport.files[0];
+            if (!f) return;
+            f.arrayBuffer().then((buf) => {
+                const text = new TextDecoder('latin1').decode(new Uint8Array(buf));
+                const m = text.match(/<!--BIKE:([A-Za-z0-9+/=]+)-->/);
+                let ok = false;
+                if (m) {
+                    try {
+                        const data = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+                        if (Array.isArray(data.strokes)) {
+                            strokes = data.strokes
+                                .filter(s => TOOL_COLORS[s.tool] && Array.isArray(s.points) && s.points.length > 1)
+                                .map(s => ({
+                                    tool: s.tool,
+                                    color: s.color || TOOL_COLORS[s.tool],
+                                    points: s.points.map(p => ({ x: +p.x, y: +p.y }))
+                                }));
+                            ok = strokes.length > 0;
+                        }
+                    } catch (e) { ok = false; }
+                }
+                if (mode !== 'draw') backToDraw();
+                else renderDrawMode();
+                subtitleText.textContent = ok
+                    ? 'Bike imported from PNG — tweak it and ride!'
+                    : 'No bike data in that PNG (only exported bike files carry it).';
+                setTimeout(() => { if (mode === 'draw') subtitleText.textContent = 'Sketch a bike & try to ride 100m'; }, 4000);
+                fileImport.value = '';
+            });
+        });
+
+        // Init
+        window.onload = () => {
+            resize();
+            renderDrawMode();
+        };
+    </script>
+</body>
+</html>
